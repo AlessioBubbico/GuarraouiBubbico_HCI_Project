@@ -205,3 +205,15 @@ cython_debug/
 marimo/_static/
 marimo/_lsp/
 __marimo__/
+
+# Dati del progetto 
+data/
+
+# Ambienti virtuali
+venv/
+env/
+.conda/
+
+# File di sistema e IDE
+.DS_Store
+.vscode/
