@@ -1,4 +1,5 @@
 # utilities.py
+import os
 import pandas as pd
 
 def get_ratings_chunks(file_path, chunk_size=1_000_000):
@@ -32,3 +33,142 @@ def calculate_chunk_stats(chunk):
     
     # Raggruppa per anime e calcola somma e conteggio
     return valid_votes.groupby('anime_id')['score'].agg(['sum', 'count'])
+
+
+
+def split_ratings_by_status(input_path, output_dir, chunk_size=1_000_000):
+    """
+    Reads the large ratings CSV file in chunks and splits it into 3 separate files 
+    based on the 'status' column.
+    
+    Categories:
+    1. Completed
+    2. Plan to Watch
+    3. Other (Watching, Dropped, On-Hold)
+    
+    This function uses 'append' mode to write to disk without loading 
+    the entire dataset into RAM.
+    """
+    # Ensure the output directory exists
+    if not os.path.exists(output_dir):
+        os.makedirs(output_dir)
+
+    # Define paths for the new files
+    files = {
+        'completed': os.path.join(output_dir, 'ratings_completed.csv'),
+        'plan_to_watch': os.path.join(output_dir, 'ratings_plan_to_watch.csv'),
+        'other': os.path.join(output_dir, 'ratings_other.csv') # watching, dropped, on_hold
+    }
+
+    # Remove existing files if they exist (to ensure we start fresh and don't append to old runs)
+    for f in files.values():
+        if os.path.exists(f):
+            os.remove(f)
+
+    # Flag to write the header only for the first chunk
+    first_chunk = True
+
+    print(f"Starting file separation from: {input_path}")
+    print(f"Output directory: {output_dir}")
+    print("Processing...", end=" ")
+
+    # Use a context manager to read in chunks
+    # We load only necessary columns if possible, but here we keep all columns for the split
+    with pd.read_csv(input_path, chunksize=chunk_size) as reader:
+        for i, chunk in enumerate(reader):
+            
+            # 1. Filter the DataFrame by status
+            df_completed = chunk[chunk['status'] == 'completed']
+            df_plan = chunk[chunk['status'] == 'plan_to_watch']
+            # Everything else (watching, dropped, on_hold)
+            df_other = chunk[~chunk['status'].isin(['completed', 'plan_to_watch'])]
+
+            # 2. Write to disk in 'append' mode ('a')
+            # header=first_chunk ensures we write column names only once at the beginning
+            if not df_completed.empty:
+                df_completed.to_csv(files['completed'], mode='a', index=False, header=first_chunk)
+            
+            if not df_plan.empty:
+                df_plan.to_csv(files['plan_to_watch'], mode='a', index=False, header=first_chunk)
+                
+            if not df_other.empty:
+                df_other.to_csv(files['other'], mode='a', index=False, header=first_chunk)
+
+            first_chunk = False # Turn off header writing for subsequent chunks
+            
+            # Visual feedback (one dot every chunk)
+            if i % 5 == 0:
+                print(".", end="", flush=True)
+
+    print(f"\n✅ Done! The file has been split into 3 datasets in '{output_dir}'.")
+
+    
+# 
+def process_and_clean_ratings(file_path):
+    """
+    Loads a ratings CSV file with optimized types, removes duplicates,
+    checks for zero scores, and overwrites the file if changes are made.
+    
+    Returns:
+        pd.DataFrame: The cleaned dataframe ready for analysis.
+    """
+    filename = os.path.basename(file_path)
+    print(f"Processing file: {filename}")
+    
+    # 1. Define optimized data types
+    optimized_dtypes = {
+        'anime_id': 'int32',
+        'score': 'int8',
+        'num_watched_episodes': 'uint16',
+        'username': 'category' 
+    }
+    
+    # Load data
+    df = pd.read_csv(file_path, dtype=optimized_dtypes)
+    
+    # Memory usage check
+    mem_usage = df.memory_usage(deep=True).sum() / 1024**2
+    print(f"Dataset loaded. Rows: {len(df):,}")
+    print(f"Memory Usage: {mem_usage:.2f} MB")
+    
+    # 2. Duplicate Check & Removal
+    initial_rows = len(df)
+    # Drop duplicates keeping the last occurrence
+    df_clean = df.drop_duplicates(subset=['username', 'anime_id', 'score'], keep='last')
+    num_duplicates = initial_rows - len(df_clean)
+    
+    print("-" * 40)
+    print(f"Duplicate pairs found: {num_duplicates}")
+    
+    # 3. Save to disk if needed
+    if num_duplicates > 0:
+        print(f"Removing duplicates and overwriting {filename}...")
+        df_clean.to_csv(file_path, index=False)
+        print("✅ File successfully updated on disk.")
+    else:
+        print("No changes needed. File on disk is already clean.")
+        
+    # 4. Zero Score Analysis
+    print("-" * 40)
+    zero_scores = (df_clean['score'] == 0).sum()
+    percent_zeros = (zero_scores / len(df_clean)) * 100 if len(df_clean) > 0 else 0
+    
+    print(f"Entries with Score = 0 (Unrated): {zero_scores:,}")
+    print(f"Percentage of 'Zero' scores: {percent_zeros:.2f}%")
+    
+    return df_clean
+
+
+def clean_list_column(df, column_name):
+    """
+    Cleans a column that contains stringified lists (e.g., "['Action', 'Comedy']").
+    Converts it to a clean comma-separated string (e.g., "Action, Comedy").
+    Empty lists "[]" become empty strings or NaN.
+    """
+    # Remove brackets and single quotes
+    clean_series = df[column_name].astype(str).str.replace(r"[\[\]']", "", regex=True)
+    
+    # Optional: Replace empty strings result with valid NaN or keep empty
+    # clean_series = clean_series.replace("", pd.NA) 
+    
+    return clean_series
