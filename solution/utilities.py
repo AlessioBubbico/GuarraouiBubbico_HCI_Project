@@ -172,3 +172,68 @@ def clean_list_column(df, column_name):
     # clean_series = clean_series.replace("", pd.NA) 
     
     return clean_series
+
+
+def clean_text_lists(df, columns_list):
+    """
+    Cleans multiple columns in the dataframe that contain stringified lists.
+    Applies the cleaning function to each specified column without using loops.
+    Returns the modified dataframe.
+    """
+    # check which columns actually exist in the dataframe
+    valid_cols = [c for c in columns_list if c in df.columns]
+    
+    if valid_cols:
+        # Apply the regex to all columns at once 
+        df[valid_cols] = df[valid_cols].astype(str).replace(
+            to_replace=r"[\[\]']", value="", regex=True
+        )
+    return df
+
+def optimize_anime_dtypes(df):
+    """
+    Optimizes the data types of specific columns in the anime details dataframe.
+    Converts categorical columns to 'category' dtype and integer columns to nullable Int64 dtype.
+    Returns the modified dataframe.
+    1. Categorical Columns: 'type', 'status', 'source', 'rating', 'season'
+    2. Nullable Integer Columns: 'episodes', 'rank', 'popularity', 'members', 'favorites', 'scored_by'
+    """
+    # 1. Categorie
+    cat_cols = ['type', 'status', 'source', 'rating', 'season', 
+        'genres', 'studios', 'themes', 'demographics', 
+        'producers', 'licensors', 'streaming', 'explicit_genres']
+    existing_cat = [c for c in cat_cols if c in df.columns]
+    df[existing_cat] = df[existing_cat].astype('category')
+    
+    # 2. Interi Nullabili (Int64)
+    int_cols = ['episodes', 'rank', 'popularity', 'members', 'favorites', 'scored_by']
+    existing_int = [c for c in int_cols if c in df.columns]
+    
+    # Applica to_numeric su tutte le colonne insieme
+    df[existing_int] = df[existing_int].apply(pd.to_numeric, errors='coerce')
+    df[existing_int] = df[existing_int].round().astype('Int64')
+    
+    return df
+
+def analyze_missing_data(df):
+    """
+    Calcola le statistiche sui valori mancanti per ogni colonna.
+    Restituisce un DataFrame ordinato per percentuale di dati mancanti.
+    """
+    # Conta i null (vettorizzato)
+    missing_count = df.isnull().sum()
+    
+    # Filtra solo le colonne che hanno almeno un valore mancante
+    missing_count = missing_count[missing_count > 0]
+    
+    # Calcola la percentuale (vettorizzato)
+    missing_percent = (missing_count / len(df)) * 100
+    
+    # Crea un DataFrame per il report
+    missing_df = pd.DataFrame({
+        'Missing Values': missing_count,
+        'Percentage (%)': missing_percent
+    })
+    
+    # Ordina dal più "vuoto" al meno vuoto
+    return missing_df.sort_values(by='Percentage (%)', ascending=False)
