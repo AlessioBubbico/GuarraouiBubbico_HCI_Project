@@ -103,7 +103,6 @@ def split_ratings_by_status(input_path, output_dir, chunk_size=1_000_000):
     print(f"\n✅ Done! The file has been split into 3 datasets in '{output_dir}'.")
 
     
-# 
 def process_and_clean_ratings(file_path):
     """
     Loads a ratings CSV file with optimized types, removes duplicates,
@@ -217,23 +216,24 @@ def optimize_anime_dtypes(df):
 
 def analyze_missing_data(df):
     """
-    Calcola le statistiche sui valori mancanti per ogni colonna.
-    Restituisce un DataFrame ordinato per percentuale di dati mancanti.
+    Returns a DataFrame summarizing missing data in the input DataFrame.
+    The summary includes the count and percentage of missing values per column,
+    sorted from the most to the least missing.
     """
-    # Conta i null (vettorizzato)
+    # Count missing values per column
     missing_count = df.isnull().sum()
     
-    # Filtra solo le colonne che hanno almeno un valore mancante
+    # Filter only columns with at least one missing value
     missing_count = missing_count[missing_count > 0]
     
-    # Calcola la percentuale (vettorizzato)
+    # Calculate the percentage 
     missing_percent = (missing_count / len(df)) * 100
     
-    # Crea un DataFrame per il report
+    # Create a DataFrame for the report
     missing_df = pd.DataFrame({
         'Missing Values': missing_count,
         'Percentage (%)': missing_percent
     })
     
-    # Ordina dal più "vuoto" al meno vuoto
+    # Sort from most to least missing
     return missing_df.sort_values(by='Percentage (%)', ascending=False)
