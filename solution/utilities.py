@@ -2,6 +2,7 @@
 import os
 import pandas as pd
 
+# Funzione per leggere i ratings a blocchi
 def get_ratings_chunks(file_path, chunk_size=1_000_000):
     """
     Generatore che legge il file dei ratings a blocchi.
@@ -35,7 +36,7 @@ def calculate_chunk_stats(chunk):
     return valid_votes.groupby('anime_id')['score'].agg(['sum', 'count'])
 
 
-
+# Funzione per dividere il file dei ratings in base allo status
 def split_ratings_by_status(input_path, output_dir, chunk_size=1_000_000):
     """
     Reads the large ratings CSV file in chunks and splits it into 3 separate files 
@@ -100,9 +101,9 @@ def split_ratings_by_status(input_path, output_dir, chunk_size=1_000_000):
             if i % 5 == 0:
                 print(".", end="", flush=True)
 
-    print(f"\n✅ Done! The file has been split into 3 datasets in '{output_dir}'.")
+    print(f"\n Done! The file has been split into 3 datasets in '{output_dir}'.")
 
-    
+ # Funzione per processare e pulire il file dei ratings   
 def process_and_clean_ratings(file_path):
     """
     Loads a ratings CSV file with optimized types, removes duplicates,
@@ -157,7 +158,7 @@ def process_and_clean_ratings(file_path):
     
     return df_clean
 
-
+# Funzione per pulire una colonna che contiene stringhe di liste
 def clean_list_column(df, column_name):
     """
     Cleans a column that contains stringified lists (e.g., "['Action', 'Comedy']").
@@ -172,7 +173,7 @@ def clean_list_column(df, column_name):
     
     return clean_series
 
-
+# Funzione per pulire più colonne contemporaneamente
 def clean_text_lists(df, columns_list):
     """
     Cleans multiple columns in the dataframe that contain stringified lists.
@@ -189,6 +190,7 @@ def clean_text_lists(df, columns_list):
         )
     return df
 
+# Funzione per ottimizzare i tipi di dati del dataframe degli anime
 def optimize_anime_dtypes(df):
     """
     Optimizes the data types of specific columns in the anime details dataframe.
@@ -214,6 +216,7 @@ def optimize_anime_dtypes(df):
     
     return df
 
+# Funzione per analizzare i dati mancanti in un DataFrame
 def analyze_missing_data(df):
     """
     Returns a DataFrame summarizing missing data in the input DataFrame.
@@ -237,3 +240,20 @@ def analyze_missing_data(df):
     
     # Sort from most to least missing
     return missing_df.sort_values(by='Percentage (%)', ascending=False)
+
+# Funzione per estrarre il genere principale da una stringa di generi
+def get_primary_genre(genre_str):
+    """
+    Estrae il genere principale (il primo della lista) da una stringa.
+    Gestisce formati tipo "['Action', 'Comedy']" o valori mancanti.
+    """
+    import pandas as pd # Lo mettiamo qui per sicurezza, o in cima al file
+    
+    if pd.isna(genre_str) or genre_str == '[]':
+        return 'Unknown'
+    
+    # Pulisce la stringa rimuovendo parentesi e apici, poi divide per virgola
+    cleaned = str(genre_str).replace('[', '').replace(']', '').replace("'", "").split(',')
+    
+    # Restituisce il primo elemento pulito dagli spazi
+    return cleaned[0].strip()
