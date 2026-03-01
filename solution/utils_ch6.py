@@ -109,6 +109,170 @@ def plot_viewing_comparison(viewing_stats, ax):
     ax.legend(loc='lower right')
 
 
+def compute_hidden_gems(ranked_df, min_degree=5, n=20):
+    """
+    Classifies every connected anime into one of four quadrants based on
+    median degree (network prominence) and median score (quality):
+      - Hidden Gem:        high score, low degree
+      - Well-Deserved Hub: high score, high degree
+      - Overhyped:         low score, high degree
+      - Forgotten:         low score, low degree
+
+    Parameters
+    ----------
+    ranked_df   : DataFrame with columns mal_id, title, degree, score
+    min_degree  : minimum number of connections to include an anime
+    n           : how many top titles to return for gems and overhyped
+
+    Returns
+    -------
+    classified_df : full DataFrame with a 'quadrant' column
+    top_gems      : top-n Hidden Gems sorted by score desc
+    top_overhyped : top-n Overhyped sorted by degree desc, score asc
+    """
+    df = ranked_df.dropna(subset=['score']).copy()
+    df = df[df['degree'] >= min_degree].reset_index(drop=True)
+
+    med_degree = df['degree'].median()
+    med_score  = df['score'].median()
+
+    def _classify(row):
+        hi_score  = row['score']  >= med_score
+        hi_degree = row['degree'] >= med_degree
+        if hi_score and not hi_degree:
+            return 'Hidden Gem'
+        elif hi_score and hi_degree:
+            return 'Well-Deserved Hub'
+        elif not hi_score and hi_degree:
+            return 'Overhyped'
+        else:
+            return 'Forgotten'
+
+    df['quadrant'] = df.apply(_classify, axis=1)
+
+    top_gems = (
+        df[df['quadrant'] == 'Hidden Gem']
+        .sort_values('score', ascending=False)
+        .head(n)
+        .reset_index(drop=True)
+    )
+    top_overhyped = (
+        df[df['quadrant'] == 'Overhyped']
+        .sort_values(['degree', 'score'], ascending=[False, True])
+        .head(n)
+        .reset_index(drop=True)
+    )
+
+    return df, top_gems, top_overhyped
+
+
+def plot_gem_quadrant(classified_df, top_gems, top_overhyped, ax):
+    """
+    Draws a four-quadrant scatter plot (quality vs network prominence).
+    Annotates the top 5 Hidden Gems and the top 5 Overhyped titles.
+    """
+    import numpy as np
+
+    palette = {
+        'Hidden Gem':       '#27ae60',
+        'Well-Deserved Hub':'#2980b9',
+        'Overhyped':        '#e74c3c',
+        'Forgotten':        '#bdc3c7',
+    }
+
+    med_degree = classified_df['degree'].median()
+    med_score  = classified_df['score'].median()
+
+    for quadrant, group in classified_df.groupby('quadrant'):
+        ax.scatter(
+            group['degree'], group['score'],
+            c=palette[quadrant], label=quadrant,
+            alpha=0.55, s=25, linewidths=0,
+        )
+
+    # Quadrant dividers
+    ax.axvline(med_degree, color='#888888', linestyle='--', linewidth=0.9, alpha=0.7)
+    ax.axhline(med_score,  color='#888888', linestyle='--', linewidth=0.9, alpha=0.7)
+
+    # Quadrant labels
+    ax.text(0.02, 0.98, 'Hidden Gems',        transform=ax.transAxes,
+            fontsize=9, color=palette['Hidden Gem'],       va='top', fontweight='bold')
+    ax.text(0.98, 0.98, 'Well-Deserved Hubs', transform=ax.transAxes,
+            fontsize=9, color=palette['Well-Deserved Hub'], va='top', ha='right', fontweight='bold')
+    ax.text(0.02, 0.02, 'Forgotten',          transform=ax.transAxes,
+            fontsize=9, color='#7f8c8d',                   va='bottom', fontweight='bold')
+    ax.text(0.98, 0.02, 'Overhyped',          transform=ax.transAxes,
+            fontsize=9, color=palette['Overhyped'],         va='bottom', ha='right', fontweight='bold')
+
+    # Annotate top-5 Hidden Gems
+    for _, row in top_gems.head(5).iterrows():
+        ax.annotate(
+            row['title'],
+            xy=(row['degree'], row['score']),
+            xytext=(6, 2), textcoords='offset points',
+            fontsize=6.5, color=palette['Hidden Gem'],
+            arrowprops=dict(arrowstyle='-', color=palette['Hidden Gem'], lw=0.5),
+        )
+
+    # Annotate top-5 Overhyped
+    for _, row in top_overhyped.head(5).iterrows():
+        ax.annotate(
+            row['title'],
+            xy=(row['degree'], row['score']),
+            xytext=(6, -10), textcoords='offset points',
+            fontsize=6.5, color=palette['Overhyped'],
+            arrowprops=dict(arrowstyle='-', color=palette['Overhyped'], lw=0.5),
+        )
+
+    ax.set_xlabel('Degree (number of recommendation links)', fontsize=11)
+    ax.set_ylabel('MAL Score', fontsize=11)
+    ax.set_title('The Four Quadrants: Quality vs Network Prominence', fontsize=13, pad=12)
+    ax.legend(loc='center right', fontsize=8, framealpha=0.8)
+
+
+def build_sunburst_quadrant_genres(classified_df, details_df):
+    """
+    Builds the DataFrame needed for a Plotly sunburst chart:
+      centre ring  = quadrant label (Hidden Gem, Well-Deserved Hub, Overhyped, Forgotten)
+      outer ring   = genres that appear in each quadrant
+      value        = number of anime in that (quadrant, genre) pair
+
+    Parameters
+    ----------
+    classified_df : DataFrame with columns mal_id, quadrant  (output of compute_hidden_gems)
+    details_df    : DataFrame with columns mal_id, genres     (string repr of a list)
+
+    Returns
+    -------
+    sunburst_df : DataFrame with columns [quadrant, genre, count]
+    """
+    import ast
+
+    merged = classified_df[['mal_id', 'quadrant']].merge(
+        details_df[['mal_id', 'genres']], on='mal_id', how='left'
+    )
+
+    rows = []
+    for _, row in merged.iterrows():
+        try:
+            genre_list = ast.literal_eval(row['genres']) if pd.notna(row['genres']) else []
+        except (ValueError, SyntaxError):
+            genre_list = []
+        for g in genre_list:
+            rows.append({'quadrant': row['quadrant'], 'genre': g})
+
+    if not rows:
+        return pd.DataFrame(columns=['quadrant', 'genre', 'count'])
+
+    exploded = pd.DataFrame(rows)
+    sunburst_df = (
+        exploded.groupby(['quadrant', 'genre'])
+        .size()
+        .reset_index(name='count')
+    )
+    return sunburst_df
+
+
 import plotly.express as px
 
 def get_interactive_scatter(plot_df):
