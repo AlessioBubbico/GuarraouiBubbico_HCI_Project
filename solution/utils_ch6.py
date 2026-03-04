@@ -1,6 +1,20 @@
 import pandas as pd
 import numpy as np
 import ast
+import gc
+
+
+def free_vars(namespace: dict, *names: str) -> None:
+    """
+    Delete the named variables from the given namespace and run gc.collect().
+
+    Usage (from a notebook cell):
+        from utils_ch6 import free_vars
+        free_vars(globals(), 'df1', 'df2', 'fig')
+    """
+    freed = [n for n in names if namespace.pop(n, None) is not None]
+    gc.collect()
+    print(f"Freed: {freed}")
 
 
 def extract_genre_counts(top_anime_df):
