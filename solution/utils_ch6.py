@@ -306,7 +306,90 @@ def get_interactive_scatter(plot_df):
     )
     
     fig.update_layout(
-        legend=dict(title="MAL Score Range", yanchor="bottom", y=0.05, xanchor="right", x=0.95, bgcolor="rgba(255, 255, 255, 0.9)")
+        legend=dict(title="MAL Score Range", yanchor="middle", y=0.5, xanchor="left", x=1.02, bgcolor="rgba(255,255,255,0.9)"),
+        xaxis=dict(range=[0, 1000]),
+        yaxis=dict(range=[0, 10]),
+        margin=dict(r=160),
     )
     
     return fig
+
+
+def compute_drop_rate_by_quadrant(classified_df, stats_df):
+    """
+    Merges the quadrant classification with stats data to compute per-anime
+    drop rate (dropped / total * 100) and completed rate.
+    Returns:
+        merged_df  — one row per anime, with drop_pct and completed_pct columns
+        drop_stats — summary table (mean, median, count) grouped by quadrant
+    """
+    merged = classified_df.merge(
+        stats_df[['mal_id', 'dropped', 'completed', 'total']],
+        on='mal_id', how='inner'
+    )
+    merged = merged[merged['total'] > 0].copy()
+    merged['drop_pct']      = merged['dropped']   / merged['total'] * 100
+    merged['completed_pct'] = merged['completed'] / merged['total'] * 100
+
+    drop_stats = (
+        merged.groupby('quadrant')[['drop_pct', 'completed_pct']]
+        .agg(['mean', 'median', 'count'])
+        .round(2)
+    )
+    drop_stats.columns = ['_'.join(c) for c in drop_stats.columns]
+    drop_stats = drop_stats.reset_index()
+    return merged, drop_stats
+
+
+def plot_drop_rate_by_quadrant(merged_df, ax):
+    """
+    Box plot of drop rate (%) distribution for each quadrant.
+    Points are individual anime; boxes show the spread; mean is annotated.
+    """
+    quadrant_colors = {
+        'Hidden Gem':        '#27ae60',
+        'Well-Deserved Hub': '#2980b9',
+        'Overhyped':         '#e74c3c',
+        'Forgotten':         '#bdc3c7',
+    }
+    order = ['Hidden Gem', 'Well-Deserved Hub', 'Overhyped', 'Forgotten']
+
+    data_by_quadrant = [
+        merged_df[merged_df['quadrant'] == q]['drop_pct'].dropna().values
+        for q in order
+    ]
+
+    bp = ax.boxplot(
+        data_by_quadrant,
+        patch_artist=True,
+        widths=0.5,
+        medianprops=dict(color='black', linewidth=2),
+        flierprops=dict(marker='o', markersize=3, alpha=0.3, linestyle='none'),
+    )
+
+    for patch, q in zip(bp['boxes'], order):
+        patch.set_facecolor(quadrant_colors[q])
+        patch.set_alpha(0.7)
+
+    ax.set_xticks(range(1, len(order) + 1))
+    ax.set_xticklabels(order, fontsize=11)
+    ax.set_ylabel('Drop Rate (% of total interactions)', fontsize=11)
+    ax.set_title(
+        'Do Users Abandon Some Quadrants More Often?\nDrop Rate Distribution by Quadrant',
+        fontsize=13
+    )
+    ax.set_ylim(bottom=0)
+    ax.yaxis.grid(True, linestyle='--', alpha=0.5)
+    ax.set_axisbelow(True)
+
+    for i, (q, data) in enumerate(zip(order, data_by_quadrant), 1):
+        if len(data) > 0:
+            mean_val = data.mean()
+            ax.annotate(
+                f'mean\n{mean_val:.1f}%',
+                xy=(i, mean_val),
+                xytext=(i + 0.28, mean_val),
+                fontsize=8.5,
+                color='#333333',
+                va='center',
+            )
