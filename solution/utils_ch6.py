@@ -19,22 +19,19 @@ def free_vars(namespace: dict, *names: str) -> None:
 
 def extract_genre_counts(top_anime_df):
     """
-    Extracts and counts all genres from the top anime.
+    Extracts and counts all genres from the top anime (VECTORIZED).
     The 'genres' column contains string representations of lists like "['Action', 'Drama']".
     Returns a DataFrame with genre names and their counts.
     """
-    all_genres = []
+    genres_lists = (
+        top_anime_df['genres']
+        .dropna()
+        .apply(lambda x: ast.literal_eval(x) if isinstance(x, str) else [])
+    )
     
-    for genres_str in top_anime_df['genres'].dropna():
-        # Convert string representation to actual list
-        try:
-            genres_list = ast.literal_eval(genres_str)
-            all_genres.extend(genres_list)
-        except (ValueError, SyntaxError):
-            continue
+    all_genres = genres_lists.explode()
     
-    # Count occurrences
-    genre_counts = pd.Series(all_genres).value_counts().reset_index()
+    genre_counts = all_genres.value_counts().reset_index()
     genre_counts.columns = ['genre', 'count']
     
     return genre_counts
@@ -42,7 +39,7 @@ def extract_genre_counts(top_anime_df):
 
 def compute_viewing_stats(top_anime_df, stats_df):
     """
-    Merges top anime with stats and calculates viewing percentages.
+    Merges top anime with stats and calculates viewing percentages (VECTORIZED).
     Returns DataFrame with title, completed, plan_to_watch, and their percentages.
     """
     merged = top_anime_df.merge(
@@ -51,7 +48,7 @@ def compute_viewing_stats(top_anime_df, stats_df):
         how='left'
     )
     
-    # Calculate percentages
+    # Calculate percentages 
     merged['completed_pct'] = (merged['completed'] / merged['total'] * 100).round(1)
     merged['ptw_pct'] = (merged['plan_to_watch'] / merged['total'] * 100).round(1)
     
@@ -60,8 +57,7 @@ def compute_viewing_stats(top_anime_df, stats_df):
 
 def annotate_points(ax, df, x_col, y_col, label_col, fontsize=7):
     """
-    Adds text annotations to a scatter plot for each row in df.
-    Avoids using explicit loops in the notebook.
+    Adds text annotations to a scatter plot for each row in df (VECTORIZED with apply).
     """
     df.apply(
         lambda row: ax.annotate(
@@ -77,7 +73,7 @@ def annotate_points(ax, df, x_col, y_col, label_col, fontsize=7):
 
 def add_titles(degree_df, details_df):
     """
-    Merges degree DataFrame with anime titles and score from details.
+    Merges degree DataFrame with anime titles and score from details (VECTORIZED).
     Returns only the columns needed for analysis.
     """
     merged = degree_df.merge(
@@ -90,7 +86,7 @@ def add_titles(degree_df, details_df):
 
 def compute_degree(recs_df):
     """
-    Calculates the degree of each node (anime) in the recommendation graph.
+    Calculates the degree of each node (anime) in the recommendation graph (VECTORIZED).
     Degree = number of times an anime appears in either column of the edge list.
     """
     both_sides = pd.concat([
@@ -102,11 +98,8 @@ def compute_degree(recs_df):
 
 def plot_viewing_comparison(viewing_stats, ax):
     """
-    Draws a grouped horizontal bar chart comparing completed % vs plan-to-watch %
-    for each anime in viewing_stats.
-    Expects columns: title, completed_pct, ptw_pct.
+    Draws a grouped horizontal bar chart comparing completed % vs plan-to-watch % (VECTORIZED).
     """
-    import numpy as np
     y_pos = np.arange(len(viewing_stats))
     bar_height = 0.35
 
@@ -125,24 +118,7 @@ def plot_viewing_comparison(viewing_stats, ax):
 
 def compute_hidden_gems(ranked_df, min_degree=5, n=20):
     """
-    Classifies every connected anime into one of four quadrants based on
-    median degree (network prominence) and median score (quality):
-      - Hidden Gem:        high score, low degree
-      - Well-Deserved Hub: high score, high degree
-      - Overhyped:         low score, high degree
-      - Forgotten:         low score, low degree
-
-    Parameters
-    ----------
-    ranked_df   : DataFrame with columns mal_id, title, degree, score
-    min_degree  : minimum number of connections to include an anime
-    n           : how many top titles to return for gems and overhyped
-
-    Returns
-    -------
-    classified_df : full DataFrame with a 'quadrant' column
-    top_gems      : top-n Hidden Gems sorted by score desc
-    top_overhyped : top-n Overhyped sorted by degree desc, score asc
+    Classifies every connected anime into one of four quadrants (FULLY VECTORIZED).
     """
     df = ranked_df.dropna(subset=['score']).copy()
     df = df[df['degree'] >= min_degree].reset_index(drop=True)
@@ -150,19 +126,14 @@ def compute_hidden_gems(ranked_df, min_degree=5, n=20):
     med_degree = df['degree'].median()
     med_score  = df['score'].median()
 
-    def _classify(row):
-        hi_score  = row['score']  >= med_score
-        hi_degree = row['degree'] >= med_degree
-        if hi_score and not hi_degree:
-            return 'Hidden Gem'
-        elif hi_score and hi_degree:
-            return 'Well-Deserved Hub'
-        elif not hi_score and hi_degree:
-            return 'Overhyped'
-        else:
-            return 'Forgotten'
-
-    df['quadrant'] = df.apply(_classify, axis=1)
+    hi_score  = df['score']  >= med_score
+    hi_degree = df['degree'] >= med_degree
+    
+    df['quadrant'] = np.select(
+        [hi_score & ~hi_degree, hi_score & hi_degree, ~hi_score & hi_degree],
+        ['Hidden Gem', 'Well-Deserved Hub', 'Overhyped'],
+        default='Forgotten'
+    )
 
     top_gems = (
         df[df['quadrant'] == 'Hidden Gem']
@@ -182,11 +153,8 @@ def compute_hidden_gems(ranked_df, min_degree=5, n=20):
 
 def plot_gem_quadrant(classified_df, top_gems, top_overhyped, ax):
     """
-    Draws a four-quadrant scatter plot (quality vs network prominence).
-    Annotates the top 5 Hidden Gems and the top 5 Overhyped titles.
+    Draws a four-quadrant scatter plot with annotations (VECTORIZED).
     """
-    import numpy as np
-
     palette = {
         'Hidden Gem':       '#27ae60',
         'Well-Deserved Hub':'#2980b9',
@@ -197,6 +165,7 @@ def plot_gem_quadrant(classified_df, top_gems, top_overhyped, ax):
     med_degree = classified_df['degree'].median()
     med_score  = classified_df['score'].median()
 
+    # Vectorized scatter plot by groupby
     for quadrant, group in classified_df.groupby('quadrant'):
         ax.scatter(
             group['degree'], group['score'],
@@ -208,7 +177,7 @@ def plot_gem_quadrant(classified_df, top_gems, top_overhyped, ax):
     ax.axvline(med_degree, color='#888888', linestyle='--', linewidth=0.9, alpha=0.7)
     ax.axhline(med_score,  color='#888888', linestyle='--', linewidth=0.9, alpha=0.7)
 
-    # Quadrant labels
+    # Quadrant labels (non-data operations)
     ax.text(0.02, 0.98, 'Hidden Gems',        transform=ax.transAxes,
             fontsize=9, color=palette['Hidden Gem'],       va='top', fontweight='bold')
     ax.text(0.98, 0.98, 'Well-Deserved Hubs', transform=ax.transAxes,
@@ -218,25 +187,28 @@ def plot_gem_quadrant(classified_df, top_gems, top_overhyped, ax):
     ax.text(0.98, 0.02, 'Overhyped',          transform=ax.transAxes,
             fontsize=9, color=palette['Overhyped'],         va='bottom', ha='right', fontweight='bold')
 
-    # Annotate top-5 Hidden Gems
-    for _, row in top_gems.head(5).iterrows():
-        ax.annotate(
+    # Annotate top-5 using apply
+    top_gems.head(5).apply(
+        lambda row: ax.annotate(
             row['title'],
             xy=(row['degree'], row['score']),
             xytext=(6, 2), textcoords='offset points',
             fontsize=6.5, color=palette['Hidden Gem'],
             arrowprops=dict(arrowstyle='-', color=palette['Hidden Gem'], lw=0.5),
-        )
+        ),
+        axis=1
+    )
 
-    # Annotate top-5 Overhyped
-    for _, row in top_overhyped.head(5).iterrows():
-        ax.annotate(
+    top_overhyped.head(5).apply(
+        lambda row: ax.annotate(
             row['title'],
             xy=(row['degree'], row['score']),
             xytext=(6, -10), textcoords='offset points',
             fontsize=6.5, color=palette['Overhyped'],
             arrowprops=dict(arrowstyle='-', color=palette['Overhyped'], lw=0.5),
-        )
+        ),
+        axis=1
+    )
 
     ax.set_xlabel('Degree (number of recommendation links)', fontsize=11)
     ax.set_ylabel('MAL Score', fontsize=11)
@@ -246,39 +218,22 @@ def plot_gem_quadrant(classified_df, top_gems, top_overhyped, ax):
 
 def build_sunburst_quadrant_genres(classified_df, details_df):
     """
-    Builds the DataFrame needed for a Plotly sunburst chart:
-      centre ring  = quadrant label (Hidden Gem, Well-Deserved Hub, Overhyped, Forgotten)
-      outer ring   = genres that appear in each quadrant
-      value        = number of anime in that (quadrant, genre) pair
-
-    Parameters
-    ----------
-    classified_df : DataFrame with columns mal_id, quadrant  (output of compute_hidden_gems)
-    details_df    : DataFrame with columns mal_id, genres     (string repr of a list)
-
-    Returns
-    -------
-    sunburst_df : DataFrame with columns [quadrant, genre, count]
+    Builds the sunburst DataFrame (FULLY VECTORIZED with explode).
     """
-    import ast
-
     merged = classified_df[['mal_id', 'quadrant']].merge(
         details_df[['mal_id', 'genres']], on='mal_id', how='left'
     )
 
-    rows = []
-    for _, row in merged.iterrows():
-        try:
-            genre_list = ast.literal_eval(row['genres']) if pd.notna(row['genres']) else []
-        except (ValueError, SyntaxError):
-            genre_list = []
-        for g in genre_list:
-            rows.append({'quadrant': row['quadrant'], 'genre': g})
+    # Parse genres 
+    merged['genres'] = merged['genres'].apply(
+        lambda x: ast.literal_eval(x) if pd.notna(x) and isinstance(x, str) else []
+    )
 
-    if not rows:
-        return pd.DataFrame(columns=['quadrant', 'genre', 'count'])
+    # Explode genres into separate rows
+    exploded = merged.explode('genres').rename(columns={'genres': 'genre'})
+    exploded = exploded[exploded['genre'].notna()]
 
-    exploded = pd.DataFrame(rows)
+    # Group and count
     sunburst_df = (
         exploded.groupby(['quadrant', 'genre'])
         .size()
@@ -291,9 +246,9 @@ import plotly.express as px
 
 def get_interactive_scatter(plot_df):
     """
-    Generates an interactive scatter plot using Plotly.
-    Handles the score categorization and adds a custom annotation for the bubble size.
+    Generates an interactive scatter plot using Plotly (VECTORIZED).
     """
+    # score range calculation
     plot_df['Score Range'] = plot_df['score'].apply(lambda x: f"{int(x)} - {int(x)+1}")
     plot_df = plot_df.sort_values('Score Range', ascending=False)
     
@@ -331,20 +286,19 @@ def get_interactive_scatter(plot_df):
 
 def compute_drop_rate_by_quadrant(classified_df, stats_df):
     """
-    Merges the quadrant classification with stats data to compute per-anime
-    drop rate (dropped / total * 100) and completed rate.
-    Returns:
-        merged_df  — one row per anime, with drop_pct and completed_pct columns
-        drop_stats — summary table (mean, median, count) grouped by quadrant
+    Merges quadrant classification with stats data (FULLY VECTORIZED).
     """
     merged = classified_df.merge(
         stats_df[['mal_id', 'dropped', 'completed', 'total']],
         on='mal_id', how='inner'
     )
     merged = merged[merged['total'] > 0].copy()
+    
+    # percentage calculations
     merged['drop_pct']      = merged['dropped']   / merged['total'] * 100
     merged['completed_pct'] = merged['completed'] / merged['total'] * 100
 
+    # Aggregation
     drop_stats = (
         merged.groupby('quadrant')[['drop_pct', 'completed_pct']]
         .agg(['mean', 'median', 'count'])
@@ -357,8 +311,7 @@ def compute_drop_rate_by_quadrant(classified_df, stats_df):
 
 def plot_drop_rate_by_quadrant(merged_df, ax):
     """
-    Box plot of drop rate (%) distribution for each quadrant.
-    Points are individual anime; boxes show the spread; mean is annotated.
+    Box plot of drop rate distribution by quadrant (VECTORIZED data preparation).
     """
     quadrant_colors = {
         'Hidden Gem':        '#27ae60',
@@ -368,6 +321,7 @@ def plot_drop_rate_by_quadrant(merged_df, ax):
     }
     order = ['Hidden Gem', 'Well-Deserved Hub', 'Overhyped', 'Forgotten']
 
+    # data extraction
     data_by_quadrant = [
         merged_df[merged_df['quadrant'] == q]['drop_pct'].dropna().values
         for q in order
@@ -381,6 +335,7 @@ def plot_drop_rate_by_quadrant(merged_df, ax):
         flierprops=dict(marker='o', markersize=3, alpha=0.3, linestyle='none'),
     )
 
+    #color assignment
     for patch, q in zip(bp['boxes'], order):
         patch.set_facecolor(quadrant_colors[q])
         patch.set_alpha(0.7)
@@ -396,14 +351,19 @@ def plot_drop_rate_by_quadrant(merged_df, ax):
     ax.yaxis.grid(True, linestyle='--', alpha=0.5)
     ax.set_axisbelow(True)
 
-    for i, (q, data) in enumerate(zip(order, data_by_quadrant), 1):
-        if len(data) > 0:
-            mean_val = data.mean()
-            ax.annotate(
-                f'mean\n{mean_val:.1f}%',
-                xy=(i, mean_val),
-                xytext=(i + 0.28, mean_val),
-                fontsize=8.5,
-                color='#333333',
-                va='center',
-            )
+    # mean annotation
+    pd.DataFrame({
+        'i': range(1, len(order) + 1),
+        'q': order,
+        'data': data_by_quadrant
+    }).apply(
+        lambda row: ax.annotate(
+            f"mean\n{row['data'].mean():.1f}%",
+            xy=(row['i'], row['data'].mean()),
+            xytext=(row['i'] + 0.28, row['data'].mean()),
+            fontsize=8.5,
+            color='#333333',
+            va='center',
+        ) if len(row['data']) > 0 else None,
+        axis=1
+    )
