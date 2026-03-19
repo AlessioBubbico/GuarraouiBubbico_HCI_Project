@@ -42,24 +42,22 @@ def split_ratings_by_status(input_path, output_dir, chunk_size=1_000_000):
         'other': os.path.join(output_dir, 'ratings_other.csv')
     }
 
-    # Rimuovi file vecchi
+    
     for f in files.values():
         if os.path.exists(f):
             os.remove(f)
 
     first_chunk = True
-    chunk_counter = [0]  # Usato come tracker non-globale
+    chunk_counter = [0] 
 
     print(f"Starting file separation from: {input_path}")
     print(f"Output directory: {output_dir}")
     print("Processing...", end=" ")
 
-    # Leggi in chunk e scrivi direttamente, senza for esplicito nei dati
     with pd.read_csv(input_path, chunksize=chunk_size) as reader:
-        # Usa enumerate per il feedback, non per logica di dati
+        
         for chunk_idx, chunk in enumerate(reader):
             
-            # Usa query() per filtraggio vettorizzato (più elegante di boolean indexing)
             try:
                 chunk.query("status == 'completed'").to_csv(
                     files['completed'], mode='a', index=False, header=first_chunk
@@ -109,7 +107,6 @@ def process_and_clean_ratings(file_path):
     print(f"Dataset loaded. Rows: {len(df):,}")
     print(f"Memory Usage: {mem_usage:.2f} MB")
     
-    # Duplicate check (VETTORIZZATO)
     initial_rows = len(df)
     df_clean = df.drop_duplicates(subset=['username', 'anime_id', 'score'], keep='last')
     num_duplicates = initial_rows - len(df_clean)
@@ -124,7 +121,6 @@ def process_and_clean_ratings(file_path):
     else:
         print("No changes needed. File on disk is already clean.")
         
-    # Zero score analysis (VETTORIZZATO)
     print("-" * 40)
     zero_scores = (df_clean['score'] == 0).sum()
     percent_zeros = (zero_scores / len(df_clean)) * 100 if len(df_clean) > 0 else 0
@@ -137,13 +133,11 @@ def process_and_clean_ratings(file_path):
 
 def clean_text_lists(df, columns_list):
     """
-    Cleans multiple columns containing stringified lists (SENZA FOR LOOP).
-    Versione moderna pandas 2.1+
+    Cleans multiple columns containing stringified lists .
     """
     valid_cols = [c for c in columns_list if c in df.columns]
     
     if valid_cols:
-        # map() è l'evoluzione di applymap()
         df[valid_cols] = df[valid_cols].map(
             lambda x: str(x).replace("[", "").replace("]", "").replace("'", "")
             if pd.notna(x) else x
@@ -164,7 +158,6 @@ def optimize_anime_dtypes(df):
     int_cols = ['episodes', 'rank', 'popularity', 'members', 'favorites', 'scored_by']
     existing_int = [c for c in int_cols if c in df.columns]
     
-    # apply() è vettorizzato internamente
     df[existing_int] = df[existing_int].apply(pd.to_numeric, errors='coerce')
     df[existing_int] = df[existing_int].round().astype('Int64')
     
