@@ -22,13 +22,12 @@ def prepare_location_data(people_df):
     Extracts countries from the 'location' column and counts users per country.
     Returns a DataFrame with 'country' and 'people_count'.
     """
-    # Drop missing locations and extract the last part of the string (usually the country)
+    
     locations_clean = (
         people_df.dropna(subset=['location'])
         .assign(country=people_df['location'].str.split(',').str[-1].str.strip())
     )
     
-    # Group by country and count the occurrences
     country_counts = locations_clean.groupby('country').size().reset_index(name='people_count')
     return country_counts
 
@@ -43,7 +42,6 @@ def normalize_country_names(country_counts_df):
     df = country_counts_df.copy()
     df['country'] = df['country'].replace(country_mapping)
     
-    # Recalculate counts after normalization (to merge duplicate country entries)
     df = df.groupby('country', as_index=False).agg({'people_count': 'sum'})
     
     return df
@@ -57,7 +55,6 @@ def make_country_bar_chart(country_counts_df):
     Creates a horizontal bar chart showing the distribution of users per country.
     Shows ALL countries, dynamically adjusting height, and explicitly shows the total count.
     """
-    import plotly.graph_objects as go
     
     total_countries = len(country_counts_df)
     
@@ -138,38 +135,29 @@ def prepare_temporal_data(profiles_df):
     Extracts join years and countries directly from profiles_df.
     Fills missing years with 0 to prevent jagged "spaghetti" lines in Plotly.
     """
-    import pandas as pd
     
-    # 1. Filtriamo e puliamo (come prima)
     df = profiles_df.dropna(subset=['joined', 'location']).copy()
     df['join_year'] = pd.to_datetime(df['joined'], errors='coerce').dt.year
     df['country'] = df['location'].str.split(',').str[-1].str.strip()
     
-    # Usa il dizionario globale che abbiamo definito in cima al file
     df['country'] = df['country'].replace(COUNTRY_MAPPING)
     
     df = df.dropna(subset=['join_year'])
     df['join_year'] = df['join_year'].astype(int)
     
-    # 2. Raggruppiamo per Paese + Anno
     raw_growth = (
         df.groupby(['country', 'join_year'])
         .size()
         .reset_index(name='new_users')
     )
     
-    # 3. IL TRUCCO MAGICO: Pivot per riempire i buchi con 0
-    # Creiamo una tabella dove le colonne sono i paesi, le righe gli anni.
-    # Se un incrocio non esiste, mettiamo 0.
     pivot_df = raw_growth.pivot(index='join_year', columns='country', values='new_users').fillna(0)
     
-    # 4. Melt: Riportiamo la tabella nel formato lungo perfetto per Plotly
     growth_df = pivot_df.reset_index().melt(
         id_vars='join_year', 
         value_name='new_users'
     )
     
-    # Ordiniamo per far impazzire meno Plotly
     growth_df = growth_df.sort_values(['country', 'join_year'])
     
     return growth_df
@@ -180,12 +168,9 @@ def plot_temporal_growth(growth_df):
     Plots an interactive multi-line chart of new users over time.
     Shows only the Top 10 countries by default, leaving the rest available in the legend.
     """
-    import plotly.express as px
     
-    # 1. Calcoliamo quali sono i Top 10 paesi in base al totale degli iscritti
     top_10_countries = growth_df.groupby('country')['new_users'].sum().nlargest(10).index.tolist()
     
-    # 2. Creiamo il grafico base con tutte le linee
     fig = px.line(
         growth_df,
         x='join_year',
@@ -197,14 +182,10 @@ def plot_temporal_growth(growth_df):
         markers=True
     )
     
-    # 3. IL TRUCCO MAGICO: Cicliamo su tutte le linee disegnate.
-    # Se il nome del paese è nei Top 10, lo lasciamo visibile ('True').
-    # Se non lo è, lo impostiamo su 'legendonly' (spento di default).
     fig.for_each_trace(
         lambda trace: trace.update(visible=True) if trace.name in top_10_countries else trace.update(visible='legendonly')
     )
     
-    # 4. Estetica
     fig.update_layout(
         hovermode='x unified',
         legend_title_text='Interactive Menu:<br>(Click name to toggle)',
@@ -225,18 +206,14 @@ def analyze_survivor_bias(profiles_df):
     
     df = profiles_df.copy()
     
-    # Estraiamo l'anno
     df['join_year'] = pd.to_datetime(df['joined'], errors='coerce').dt.year
     df = df.dropna(subset=['join_year'])
     df['join_year'] = df['join_year'].astype(int)
     
-    # Convertiamo 'completed' in numero, rimuovendo le virgole (es. "2,899" -> 2899)
     df['completed_num'] = pd.to_numeric(df['completed'].astype(str).str.replace(',', ''), errors='coerce')
     
-    # Raggruppiamo per anno e calcoliamo la MEDIA degli anime completati
     avg_completed = df.groupby('join_year')['completed_num'].mean().reset_index()
     
-    # Creiamo un bar chart per mostrare il crollo di engagement per i nuovi utenti
     fig = px.bar(
         avg_completed,
         x='join_year',
@@ -246,7 +223,6 @@ def analyze_survivor_bias(profiles_df):
         template='plotly_white'
     )
     
-    # Usiamo un colore diverso (es. rosso/arancio) per distinguerlo dal grafico precedente
     fig.update_traces(marker_color='#e74c3c') 
     fig.update_layout(
         xaxis=dict(showgrid=False, title=""), 
@@ -289,6 +265,128 @@ def plot_anime_masterpieces_over_time(anime_df):
         xaxis=dict(showgrid=False, title="", dtick=1), 
         yaxis=dict(showgrid=True, gridcolor='#e0e0e0', title="Highly Rated Anime (Count)"),
         margin=dict(l=40, r=20, t=60, b=40)
+    )
+    
+    return fig
+
+    # ==========================================
+# 3. DEMOGRAPHIC FUNCTIONS (GENDER & AGE)
+# ==========================================
+
+def plot_gender_breakdown(profiles_df):
+    """
+    Analyzes the gender distribution of the anime community.
+    Handles NaN values by categorizing them as 'Not Specified', 
+    which is a highly relevant metric in internet culture.
+    """
+    
+    df = profiles_df.copy()
+    
+    df['gender'] = df['gender'].fillna('Not Specified')
+    
+    df['gender'] = df['gender'].str.capitalize()
+    
+    gender_counts = df['gender'].value_counts().reset_index()
+    gender_counts.columns = ['gender', 'user_count']
+    
+    color_map = {
+        'Male': '#3498db',         # Blu
+        'Female': '#e74c3c',       # Rosso/Rosa scuro
+        'Non-binary': '#9b59b6',   # Viola
+        'Not specified': '#95a5a6' # Grigio 
+    }
+    
+    fig = px.pie(
+        gender_counts,
+        names='gender',
+        values='user_count',
+        title='Who Watches Anime? Community Gender Breakdown',
+        color='gender',
+        color_discrete_map=color_map,
+        hole=0.4 
+    )
+    
+    fig.update_traces(textposition='inside', textinfo='percent+label')
+    fig.update_layout(margin=dict(t=60, b=40, l=0, r=0))
+    
+    return fig
+
+def process_demographic_trends(ratings_file_path, profiles_df, anime_details_df, chunk_size=1000000):
+    """
+    Processes the massive ratings CSV file in chunks to prevent Out-Of-Memory (OOM) errors.
+    Merges the data with user profiles and anime details to extract demographic engagement.
+    Returns a highly aggregated, lightweight DataFrame ready for Sunburst Chart visualization.
+    
+    Parameters:
+    - ratings_file_path (str): The path to the ratings CSV file.
+    - profiles_df (pd.DataFrame): The dataframe containing user profiles (must have 'username', 'gender').
+    - anime_details_df (pd.DataFrame): The dataframe containing anime details (must have 'mal_id', 'demographics').
+    - chunk_size (int): Number of rows to read per chunk (default: 1,000,000).
+    
+    Returns:
+    - pd.DataFrame: Aggregated view counts grouped by gender and anime demographics.
+    """
+    import pandas as pd
+    
+    print("Starting chunked extraction for demographic trends...")
+    
+    # 1. Prepare reference datasets in memory
+    prof_mini = profiles_df[['username', 'gender']].copy()
+    prof_mini['gender'] = prof_mini['gender'].fillna('Not Specified').str.capitalize()
+    
+    anime_mini = anime_details_df[['mal_id', 'demographics']].copy()
+    anime_mini = anime_mini.dropna(subset=['demographics'])
+    
+    # 2. Accumulator for partial results
+    accumulated_trends = pd.DataFrame()
+    
+    # Memory optimization for CSV reading
+    dtypes = {'username': 'string', 'anime_id': 'int32'}
+    chunk_count = 0
+    
+    # 3. Block processing (Chunking)
+    for chunk in pd.read_csv(ratings_file_path, usecols=['username', 'anime_id'], dtype=dtypes, chunksize=chunk_size):
+        chunk_count += 1
+        print(f"  -> Processing chunk {chunk_count}...")
+        
+        # Merges
+        merged = chunk.merge(prof_mini, on='username', how='inner')
+        merged = merged.merge(anime_mini, left_on='anime_id', right_on='mal_id', how='inner')
+        
+        # Aggregate the chunk
+        chunk_trend = merged.groupby(['gender', 'demographics']).size().reset_index(name='view_count')
+        accumulated_trends = pd.concat([accumulated_trends, chunk_trend])
+        
+    # 4. Final aggregation
+    final_trends = accumulated_trends.groupby(['gender', 'demographics'])['view_count'].sum().reset_index()
+    print("Data processing completed successfully!")
+    
+    return final_trends
+
+def plot_demographic_heatmap(agg_df):
+    """
+    Creates a Heatmap to explore the relationship between user gender and anime demographics.
+    Uses a pivot table to format the aggregated data correctly for a matrix visualization.
+    """
+    
+    pivot_df = agg_df.pivot(index='gender', columns='demographics', values='view_count')
+    
+    
+    pivot_df = pivot_df.fillna(0)
+    
+    fig = px.imshow(
+        pivot_df,
+        text_auto=True, 
+        aspect="auto",  
+        color_continuous_scale='Viridis', 
+        title='Heatmap: User Gender vs Anime Demographics',
+        labels=dict(x="Anime Demographic", y="User Gender", color="Completed Anime")
+    )
+    
+    fig.update_layout(
+        xaxis_title="Target Demographic",
+        yaxis_title="User Gender",
+        margin=dict(t=60, l=0, r=0, b=0)
     )
     
     return fig
