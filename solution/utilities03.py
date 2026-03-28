@@ -255,3 +255,40 @@ def analyze_survivor_bias(profiles_df):
     )
     
     return fig
+
+def plot_anime_masterpieces_over_time(anime_df):
+    """
+    Analyzes the 'hype' factor by counting how many highly-rated anime 
+    (score >= 8.0) were released each year.
+    Uses details_optimized dataset.
+    """
+    
+    df = anime_df.dropna(subset=['start_date', 'score']).copy()
+    
+    df['release_year'] = df['start_date'].dt.year
+    
+    df = df[(df['release_year'] >= 2005) & (df['release_year'] <= 2025)]
+    
+    df['is_masterpiece'] = (df['score'] >= 8.0).astype(int)
+    
+    yearly_hits = df.groupby('release_year')['is_masterpiece'].sum().reset_index()
+    yearly_hits.rename(columns={'is_masterpiece': 'hit_count'}, inplace=True)
+    
+    fig = px.bar(
+        yearly_hits,
+        x='release_year',
+        y='hit_count',
+        title='The "Hype" Factor: Highly Rated Anime Released per Year (Score ≥ 8.0)',
+        labels={'release_year': 'Release Year', 'hit_count': 'Number of Masterpieces'},
+        template='plotly_white',
+        color='hit_count',
+        color_continuous_scale='Sunsetdark'
+    )
+    
+    fig.update_layout(
+        xaxis=dict(showgrid=False, title="", dtick=1), 
+        yaxis=dict(showgrid=True, gridcolor='#e0e0e0', title="Highly Rated Anime (Count)"),
+        margin=dict(l=40, r=20, t=60, b=40)
+    )
+    
+    return fig
