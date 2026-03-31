@@ -390,3 +390,55 @@ def plot_demographic_heatmap(agg_df):
     )
     
     return fig
+
+def plot_drop_rate_by_gender(profiles_df):
+    """
+    Calculates the Drop Rate metric for each user and visualizes 
+    its distribution across genders using a Violin Plot.
+    Includes an inner box plot for summary statistics.
+    """
+    import pandas as pd
+    import plotly.express as px
+    
+    df = profiles_df.dropna(subset=['completed', 'dropped', 'gender']).copy()
+
+    df['completed'] = pd.to_numeric(df['completed'], errors='coerce')
+    df['dropped'] = pd.to_numeric(df['dropped'], errors='coerce')
+    
+    df = df.dropna(subset=['completed', 'dropped'])
+    df = df[df['completed'] >= 10]
+    
+    df['gender'] = df['gender'].fillna('Not specified').str.capitalize()
+    
+    df['drop_rate'] = (df['dropped'] / (df['completed'] + df['dropped'])) * 100
+    
+    df_filtered = df[df['drop_rate'] <= 50]
+    
+    color_map = {
+        'Male': '#3498db',
+        'Female': '#e74c3c',
+        'Non-binary': '#9b59b6',
+        'Not specified': '#95a5a6'
+    }
+    
+    fig = px.violin(
+        df_filtered,
+        x='gender',
+        y='drop_rate',
+        color='gender',
+        color_discrete_map=color_map,
+        box=True,       
+        points=False,   
+        title='The Patience Hypothesis: Anime Drop Rate by Gender',
+        labels={'drop_rate': 'Drop Rate (%)', 'gender': 'User Gender'},
+        template='plotly_white'
+    )
+    
+    fig.update_layout(
+        xaxis_title="",
+        yaxis_title="Drop Rate (%)",
+        showlegend=False,
+        margin=dict(t=60, l=40, r=20, b=40)
+    )
+    
+    return fig
