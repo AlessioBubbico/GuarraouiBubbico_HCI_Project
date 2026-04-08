@@ -3,7 +3,7 @@ import pandas as pd
 import plotly.express as px
 
 def get_historical_formats_chart():
-    details_df = pd.read_csv('/home/donia/Desktop/HCI/GuarraouiBubbico_HCI_Project/data/optimized/details_optimized.csv')
+    details_df = pd.read_csv('../data/optimized/details_optimized.csv')
     
     
     details_df['year'] = pd.to_datetime(details_df['start_date'], errors='coerce').dt.year
