@@ -531,3 +531,45 @@ def plot_engagement_demographics(profiles_df):
     fig.update_traces(textposition='inside', textfont=dict(color='white', size=12))
     
     return fig
+
+def plot_age_distribution(profiles_df):
+    """
+    Calculates the age of users from their birthday and plots the distribution.
+    Filters out unrealistic outliers (ages < 10 or > 80) for an accurate representation.
+    """
+    import pandas as pd
+    import plotly.express as px
+    
+    # 1. Lavoriamo su una copia dei dati con compleanni validi
+    df = profiles_df.dropna(subset=['birthday']).copy()
+    
+    # 2. Convertiamo in formato datetime (errors='coerce' trasforma gli errori in NaT/Null)
+    df['birthday'] = pd.to_datetime(df['birthday'], errors='coerce')
+    df = df.dropna(subset=['birthday'])
+    
+    # 3. Calcoliamo l'età stimata (usiamo il 2025 come anno di riferimento)
+    df['age'] = 2025 - df['birthday'].dt.year
+    
+    # 4. Filtro Anti-Troll: teniamo solo le età realistiche tra 10 e 80 anni
+    df_filtered = df[(df['age'] >= 10) & (df['age'] <= 80)]
+    
+    # 5. Creiamo l'istogramma
+    fig = px.histogram(
+        df_filtered,
+        x='age',
+        nbins=35, # Numero di barre per raggruppare bene le età
+        title='The Anime Audience: Age Distribution',
+        labels={'age': 'User Age', 'count': 'Number of Users'},
+        color_discrete_sequence=['#2ecc71'], # Verde smeraldo
+        template='plotly_white'
+    )
+    
+    # 6. Estetica del grafico
+    fig.update_layout(
+        xaxis_title="Age (Years)",
+        yaxis_title="Number of Users",
+        bargap=0.05,
+        margin=dict(t=60, l=40, r=20, b=40)
+    )
+    
+    return fig
