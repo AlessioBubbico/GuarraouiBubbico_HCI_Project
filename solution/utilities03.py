@@ -442,3 +442,92 @@ def plot_drop_rate_by_gender(profiles_df):
     )
     
     return fig
+
+def plot_engagement_depth(profiles_df):
+    """
+    Creates a histogram to analyze the engagement depth of users based on 
+    the number of anime they have completed. 
+    Includes a type conversion fix and filters out extreme outliers for better readability.
+    """
+    import pandas as pd
+    import plotly.express as px
+    
+    df = profiles_df.dropna(subset=['completed']).copy()
+    
+    df['completed'] = pd.to_numeric(df['completed'], errors='coerce')
+    df = df.dropna(subset=['completed'])
+    
+    df_filtered = df[df['completed'] <= 1500]
+    
+    fig = px.histogram(
+        df_filtered,
+        x='completed',
+        nbins=50,
+        title='Casual vs. Hardcore: Engagement Depth (Completed Anime)',
+        labels={'completed': 'Number of Completed Anime', 'count': 'Number of Users'},
+        color_discrete_sequence=['#f39c12'], 
+        template='plotly_white'
+    )
+    
+    fig.update_layout(
+        xaxis_title="Completed Anime",
+        yaxis_title="Number of Users",
+        bargap=0.1,
+        margin=dict(t=60, l=40, r=20, b=40)
+    )
+    
+    return fig
+
+def plot_engagement_demographics(profiles_df):
+    """
+    Categorizes users into engagement tiers and creates a 100% Stacked Bar Chart 
+    to visualize how the gender distribution shifts across different levels of fandom.
+    """
+    import pandas as pd
+    import plotly.express as px
+    
+    df = profiles_df.dropna(subset=['completed', 'gender']).copy()
+    df['completed'] = pd.to_numeric(df['completed'], errors='coerce')
+    df = df.dropna(subset=['completed'])
+    df['gender'] = df['gender'].fillna('Not specified').str.capitalize()
+    
+    bins = [-1, 50, 200, 500, 1500]
+    labels = ['Casual (0-50)', 'Regular (51-200)', 'Dedicated (201-500)', 'Hardcore (501-1500)']
+    df['engagement_tier'] = pd.cut(df['completed'], bins=bins, labels=labels)
+    
+    tier_gender_counts = df.groupby(['engagement_tier', 'gender'], observed=False).size().reset_index(name='count')
+    
+    tier_totals = tier_gender_counts.groupby('engagement_tier', observed=False)['count'].transform('sum')
+    tier_gender_counts['percentage'] = (tier_gender_counts['count'] / tier_totals) * 100
+    
+    tier_gender_counts = tier_gender_counts.dropna(subset=['percentage'])
+    
+    color_map = {
+        'Male': '#3498db',
+        'Female': '#e74c3c',
+        'Non-binary': '#9b59b6',
+        'Not specified': '#95a5a6'
+    }
+    
+    fig = px.bar(
+        tier_gender_counts,
+        x='engagement_tier',
+        y='percentage',
+        color='gender',
+        color_discrete_map=color_map,
+        title='The Gender Shift: Demographics by Engagement Tier',
+        labels={'percentage': 'Percentage of Users (%)', 'engagement_tier': 'Engagement Tier'},
+        text=tier_gender_counts['percentage'].apply(lambda x: f'{x:.1f}%'), 
+        template='plotly_white'
+    )
+    
+    fig.update_layout(
+        barmode='stack', 
+        xaxis_title="",
+        yaxis_title="Proportion (%)",
+        margin=dict(t=60, l=40, r=20, b=40)
+    )
+    
+    fig.update_traces(textposition='inside', textfont=dict(color='white', size=12))
+    
+    return fig
