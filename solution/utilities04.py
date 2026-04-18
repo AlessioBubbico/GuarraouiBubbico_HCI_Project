@@ -12,25 +12,22 @@ def plot_top_anticipated_anime(stats_df, details_df):
     import pandas as pd
     import plotly.express as px
     
-    # 1. Selezioniamo solo le colonne che ci servono per risparmiare memoria
-    # NOTA: Assicurati che la colonna ID si chiami 'mal_id' in entrambi i file. 
-    # Se si chiama 'anime_mal_id' o in un altro modo, modificalo qui sotto!
+    
     stats = stats_df[['mal_id', 'plan_to_watch']].copy()
     details = details_df[['mal_id', 'title']].copy()
     
     
-    # 2. Convertiamo i dati in numeri per evitare TypeError
+   
     stats['plan_to_watch'] = pd.to_numeric(stats['plan_to_watch'], errors='coerce')
     stats = stats.dropna(subset=['plan_to_watch'])
     
-    # 3. Uniamo i dataset usando l'ID dell'anime
+    
     merged_df = pd.merge(stats, details, on='mal_id')
     
     
-    # 4. Ordiniamo per hype decrescente e prendiamo la Top 20
     top_20 = merged_df.sort_values(by='plan_to_watch', ascending=False).head(20)
     
-    # 5. Creiamo il Bar Chart Orizzontale
+    
     fig = px.bar(
         top_20,
         x='plan_to_watch',
@@ -43,11 +40,11 @@ def plot_top_anticipated_anime(stats_df, details_df):
         template='plotly_white'
     )
     
-    # Estetica: ordiniamo dal più alto in alto, al più basso in basso
+    
     fig.update_layout(
         yaxis={'categoryorder': 'total ascending'},
         margin=dict(t=60, l=20, r=20, b=40),
-        coloraxis_showscale=False # Nascondiamo la barra dei colori laterale per un look più pulito
+        coloraxis_showscale=False 
     )
     
     return fig
@@ -127,10 +124,9 @@ def plot_global_hype_density(stats_df, details_df):
     import numpy as np
     import plotly.express as px
     
-    # Usa il nome corretto per l'ID (es. 'anime_id' o 'mal_id')
     id_col = 'mal_id' 
     
-    # 1. Unione e pulizia dati 
+    
     stats = stats_df[[id_col, 'plan_to_watch']].copy()
     details = details_df[[id_col, 'score']].copy()
     
@@ -138,22 +134,21 @@ def plot_global_hype_density(stats_df, details_df):
     merged['plan_to_watch'] = pd.to_numeric(merged['plan_to_watch'], errors='coerce')
     merged['score'] = pd.to_numeric(merged['score'], errors='coerce')
     
-    # Rimuoviamo i valori nulli e gli zeri per poter fare il logaritmo
+   
     merged = merged.dropna()
     merged = merged[merged['plan_to_watch'] > 0]
     
-    # 2. IL TRUCCO: Calcoliamo noi il logaritmo base 10
-    # (es. 100 utenti -> 2; 1000 utenti -> 3; 1.000.000 utenti -> 6)
+   
     merged['log_hype'] = np.log10(merged['plan_to_watch'])
     
-    # 3. Creazione della Density Heatmap (ora su scala lineare ma con dati logaritmici)
+    
     fig = px.density_heatmap(
         merged,
         x='log_hype',
         y='score',
         nbinsx=50,
         nbinsy=40,
-        color_continuous_scale='Plasma', # Palette ad alto contrasto (viola, giallo)
+        color_continuous_scale='Plasma', 
         title='The Global Landscape: Hype vs. Reality (20,000+ Anime)',
         labels={
             'log_hype': 'Anticipation Magnitude (Log10 of Plan to Watch)', 
@@ -162,66 +157,78 @@ def plot_global_hype_density(stats_df, details_df):
         template='plotly_white'
     )
     
-    # 4. Estetica per far capire l'asse X
     fig.update_layout(
         margin=dict(t=60, l=40, r=20, b=40),
         xaxis=dict(
             tickmode='array',
             tickvals=[1, 2, 3, 4, 5, 6],
-            ticktext=['10', '100', '1K', '10K', '100K', '1M+'] # Etichette facili da leggere!
+            ticktext=['10', '100', '1K', '10K', '100K', '1M+'] 
         )
     )
     
     return fig
 
-def plot_hype_vs_reality_scatter(stats_df, details_df):
+def plot_vanguard_demographics(stats_df, details_df):
     """
-    Creates a Scatter Plot comparing the Hype (Plan to Watch) vs Reality (Score).
-    Focuses on the Top 500 most anticipated anime to maintain readability.
+    Crea uno Scatter Plot dei Top 500 anime colorati per Target Demografico.
+    Dimostra quale fetta di pubblico guida la conquista globale.
     """
     import pandas as pd
     import plotly.express as px
     
-    # Usa il nome corretto della tua colonna ID! (es. 'anime_id' o 'mal_id')
-    id_col = 'mal_id' 
+    id_col = 'mal_id'
     
-    # 1. Uniamo i dati che ci servono
     stats = stats_df[[id_col, 'plan_to_watch']].copy()
-    details = details_df[[id_col, 'title', 'score', 'type']].copy()
-    
+    cols_to_keep = [id_col, 'title', 'score']
+    if 'demographics' in details_df.columns:
+        cols_to_keep.append('demographics')
+        
+    details = details_df[cols_to_keep].copy()
     merged = pd.merge(stats, details, on=id_col).dropna(subset=['plan_to_watch', 'score'])
     
-    # 2. Convertiamo in numeri
     merged['plan_to_watch'] = pd.to_numeric(merged['plan_to_watch'], errors='coerce')
     merged['score'] = pd.to_numeric(merged['score'], errors='coerce')
-    merged = merged.dropna()
+    merged = merged.dropna(subset=['plan_to_watch', 'score'])
     
-    # 3. Prendiamo i Top 500 più attesi per avere un grafico leggibile
-    top_500 = merged.sort_values(by='plan_to_watch', ascending=False).head(500)
+    def clean_demo(x):
+        x = str(x)
+        if 'Shounen' in x: return 'Shounen (Young Male)'
+        elif 'Seinen' in x: return 'Seinen (Adult Male)'
+        elif 'Shoujo' in x: return 'Shoujo (Young Female)'
+        elif 'Josei' in x: return 'Josei (Adult Female)'
+        elif 'Kids' in x: return 'Kids'
+        else: return 'General Audience / Unknown'
+        
+    if 'demographics' in merged.columns:
+        merged['Target Audience'] = merged['demographics'].apply(clean_demo)
+    else:
+        merged['Target Audience'] = 'General Audience / Unknown'
+        
+    top_500 = merged.sort_values('plan_to_watch', ascending=False).head(500)
     
-    # 4. Creiamo lo Scatter Plot
     fig = px.scatter(
-        top_500,
-        x='plan_to_watch',
+        top_500, 
+        x='plan_to_watch', 
         y='score',
-        hover_name='title', # Passando il mouse vedrai il titolo dell'anime!
-        color='score',      # I puntini cambiano colore in base al voto
-        color_continuous_scale='RdYlGn', # Rosso (basso), Giallo (medio), Verde (alto)
-        title='Hype vs. Reality: Do Anticipated Anime Deliver?',
-        labels={
-            'plan_to_watch': 'Anticipation (Plan to Watch Users)', 
-            'score': 'Reality (Final User Score)'
-        },
-        template='plotly_white',
-        opacity=0.8
+        color='Target Audience', 
+        hover_name='title',
+        title='Weapons of the Vanguard: The Top 500 by Demographic Target',
+        labels={'plan_to_watch': 'Global Buzz (Plan to Watch)', 'score': 'Final Score (Territory Held)'},
+        template='plotly_white', 
+        opacity=0.8,
+        color_discrete_map={
+            'Shounen (Young Male)': '#e74c3c',       # Rosso dominante (Arma principale)
+            'Seinen (Adult Male)': '#34495e',        # Blu scuro (Truppe veterane)
+            'Shoujo (Young Female)': '#e84393',      # Rosa
+            'General Audience / Unknown': '#bdc3c7'  # Grigio (Truppe generiche)
+        }
     )
     
-    fig.update_traces(marker=dict(size=10, line=dict(width=1, color='DarkSlateGrey')))
-    
-    # 5. Estetica: Mettiamo in evidenza il fatto che la scala X è molto ampia
+    fig.update_traces(marker=dict(size=12, line=dict(width=1, color='White')))
     fig.update_layout(
         margin=dict(t=60, l=40, r=20, b=40),
-        coloraxis_colorbar=dict(title="Score")
+        legend_title_text='Target Demographic'
     )
     
     return fig
+    
