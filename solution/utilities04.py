@@ -117,3 +117,111 @@ def plot_hype_source_sankey(stats_df, details_df):
     )
     
     return fig
+
+def plot_global_hype_density(stats_df, details_df):
+    """
+    Crea una Density Heatmap usando TUTTI i 20.000+ anime del dataset.
+    Risolve il bug di Plotly calcolando il logaritmo matematicamente con Numpy.
+    """
+    import pandas as pd
+    import numpy as np
+    import plotly.express as px
+    
+    # Usa il nome corretto per l'ID (es. 'anime_id' o 'mal_id')
+    id_col = 'mal_id' 
+    
+    # 1. Unione e pulizia dati 
+    stats = stats_df[[id_col, 'plan_to_watch']].copy()
+    details = details_df[[id_col, 'score']].copy()
+    
+    merged = pd.merge(stats, details, on=id_col)
+    merged['plan_to_watch'] = pd.to_numeric(merged['plan_to_watch'], errors='coerce')
+    merged['score'] = pd.to_numeric(merged['score'], errors='coerce')
+    
+    # Rimuoviamo i valori nulli e gli zeri per poter fare il logaritmo
+    merged = merged.dropna()
+    merged = merged[merged['plan_to_watch'] > 0]
+    
+    # 2. IL TRUCCO: Calcoliamo noi il logaritmo base 10
+    # (es. 100 utenti -> 2; 1000 utenti -> 3; 1.000.000 utenti -> 6)
+    merged['log_hype'] = np.log10(merged['plan_to_watch'])
+    
+    # 3. Creazione della Density Heatmap (ora su scala lineare ma con dati logaritmici)
+    fig = px.density_heatmap(
+        merged,
+        x='log_hype',
+        y='score',
+        nbinsx=50,
+        nbinsy=40,
+        color_continuous_scale='Plasma', # Palette ad alto contrasto (viola, giallo)
+        title='The Global Landscape: Hype vs. Reality (20,000+ Anime)',
+        labels={
+            'log_hype': 'Anticipation Magnitude (Log10 of Plan to Watch)', 
+            'score': 'Reality (Final User Score)'
+        },
+        template='plotly_white'
+    )
+    
+    # 4. Estetica per far capire l'asse X
+    fig.update_layout(
+        margin=dict(t=60, l=40, r=20, b=40),
+        xaxis=dict(
+            tickmode='array',
+            tickvals=[1, 2, 3, 4, 5, 6],
+            ticktext=['10', '100', '1K', '10K', '100K', '1M+'] # Etichette facili da leggere!
+        )
+    )
+    
+    return fig
+
+def plot_hype_vs_reality_scatter(stats_df, details_df):
+    """
+    Creates a Scatter Plot comparing the Hype (Plan to Watch) vs Reality (Score).
+    Focuses on the Top 500 most anticipated anime to maintain readability.
+    """
+    import pandas as pd
+    import plotly.express as px
+    
+    # Usa il nome corretto della tua colonna ID! (es. 'anime_id' o 'mal_id')
+    id_col = 'mal_id' 
+    
+    # 1. Uniamo i dati che ci servono
+    stats = stats_df[[id_col, 'plan_to_watch']].copy()
+    details = details_df[[id_col, 'title', 'score', 'type']].copy()
+    
+    merged = pd.merge(stats, details, on=id_col).dropna(subset=['plan_to_watch', 'score'])
+    
+    # 2. Convertiamo in numeri
+    merged['plan_to_watch'] = pd.to_numeric(merged['plan_to_watch'], errors='coerce')
+    merged['score'] = pd.to_numeric(merged['score'], errors='coerce')
+    merged = merged.dropna()
+    
+    # 3. Prendiamo i Top 500 più attesi per avere un grafico leggibile
+    top_500 = merged.sort_values(by='plan_to_watch', ascending=False).head(500)
+    
+    # 4. Creiamo lo Scatter Plot
+    fig = px.scatter(
+        top_500,
+        x='plan_to_watch',
+        y='score',
+        hover_name='title', # Passando il mouse vedrai il titolo dell'anime!
+        color='score',      # I puntini cambiano colore in base al voto
+        color_continuous_scale='RdYlGn', # Rosso (basso), Giallo (medio), Verde (alto)
+        title='Hype vs. Reality: Do Anticipated Anime Deliver?',
+        labels={
+            'plan_to_watch': 'Anticipation (Plan to Watch Users)', 
+            'score': 'Reality (Final User Score)'
+        },
+        template='plotly_white',
+        opacity=0.8
+    )
+    
+    fig.update_traces(marker=dict(size=10, line=dict(width=1, color='DarkSlateGrey')))
+    
+    # 5. Estetica: Mettiamo in evidenza il fatto che la scala X è molto ampia
+    fig.update_layout(
+        margin=dict(t=60, l=40, r=20, b=40),
+        coloraxis_colorbar=dict(title="Score")
+    )
+    
+    return fig
