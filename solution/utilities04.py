@@ -51,8 +51,8 @@ def plot_top_anticipated_anime(stats_df, details_df):
 
 def plot_hype_source_sankey(stats_df, details_df):
     """
-    Crea un meraviglioso Diagramma di Sankey per visualizzare il "flusso" 
-    dell'Hype dal materiale d'origine fino ai Top 100 Anime.
+    Create a Sankey Diagram to visualize the "flow"
+    of hype from the source material to the Top 100 Anime.
     """
     
     id_col = 'mal_id' 
@@ -117,8 +117,8 @@ def plot_hype_source_sankey(stats_df, details_df):
 
 def plot_global_hype_density(stats_df, details_df):
     """
-    Crea una Density Heatmap usando TUTTI i 20.000+ anime del dataset.
-    Risolve il bug di Plotly calcolando il logaritmo matematicamente con Numpy.
+    Create a Density Heatmap using ALL the 20,000+ anime in the dataset.
+    Resolves the Plotly bug by calculating the logarithm mathematically with Numpy.
     """
     import pandas as pd
     import numpy as np
@@ -170,8 +170,8 @@ def plot_global_hype_density(stats_df, details_df):
 
 def plot_vanguard_demographics(stats_df, details_df):
     """
-    Crea uno Scatter Plot dei Top 500 anime colorati per Target Demografico.
-    Dimostra quale fetta di pubblico guida la conquista globale.
+    Create a Scatter Plot of the Top 500 anime colored by Target Demographic.
+    Demonstrates which segment of the audience leads the global conquest.
     """
     import pandas as pd
     import plotly.express as px
@@ -235,9 +235,9 @@ def plot_vanguard_demographics(stats_df, details_df):
 
 def plot_pre_release_bias(file_path):
     """
-    Analizza la distribuzione dei voti assegnati agli anime nello stato 'Plan to Watch'.
-    Utilizza la lettura a blocchi (chunking) per elaborare dataset di grandi dimensioni 
-    senza saturare la memoria RAM.
+    Analyze the distribution of ratings assigned to anime in the 'Plan to Watch' state.
+    Use chunking to process large datasets
+    without saturating RAM.
     """
     import pandas as pd
     import plotly.express as px
@@ -279,5 +279,86 @@ def plot_pre_release_bias(file_path):
     fig.update_xaxes(tickmode='linear', tick0=1, dtick=1)
     fig.update_traces(marker_color='#2c3e50') 
     fig.update_layout(margin=dict(t=60, l=40, r=20, b=40))
+
+    return fig
+
+def plot_bias_vs_reality(ptw_path, completed_path):
+    """
+    Compare the distribution of ratings between 'Plan to Watch' and 'Completed'.
+    Use a density area plot (Ridgeline/Density style)
+    for a more elegant and modern visual impact.
+    """
+    import pandas as pd
+    import plotly.graph_objects as go
+
+    def get_score_distribution(file_path):
+        score_counts = pd.Series(dtype=int)
+        chunk_size = 1000000
+        try:
+            for chunk in pd.read_csv(file_path, chunksize=chunk_size, usecols=['score']):
+                valid_scores = chunk[chunk['score'] > 0]['score']
+                score_counts = score_counts.add(valid_scores.value_counts(), fill_value=0)
+        except Exception as e:
+            print(f"Errore nella lettura di {file_path}: {e}")
+            return None
+        
+        score_counts = score_counts.reindex(range(1, 11), fill_value=0)
+        return score_counts
+
+    print("Elaborazione dati 'Plan to Watch' in corso...")
+    ptw_counts = get_score_distribution(ptw_path)
+    
+    print("Elaborazione dati 'Completed' in corso...")
+    comp_counts = get_score_distribution(completed_path)
+
+    if ptw_counts is None or comp_counts is None:
+        return None
+
+
+    ptw_pct = (ptw_counts / ptw_counts.sum()) * 100
+    comp_pct = (comp_counts / comp_counts.sum()) * 100
+
+    
+    fig = go.Figure()
+    
+    fig.add_trace(go.Scatter(
+        x=comp_pct.index, 
+        y=comp_pct.values, 
+        name='Reality (Completed)',
+        mode='lines',
+        line=dict(color='#34495e', width=3, shape='spline'), 
+        fill='tozeroy',
+        fillcolor='rgba(52, 73, 94, 0.4)' 
+    ))
+
+    
+    fig.add_trace(go.Scatter(
+        x=ptw_pct.index, 
+        y=ptw_pct.values, 
+        name='Anticipation (Plan to Watch)', 
+        mode='lines',
+        line=dict(color='#e74c3c', width=3, shape='spline'), 
+        fill='tozeroy',
+        fillcolor='rgba(231, 76, 60, 0.3)' 
+    ))
+
+
+    fig.update_layout(
+        title='The Reality Check: Pre-Release Bias vs. Final Verdict',
+        xaxis_title='Assigned Score',
+        yaxis_title='Density (% of Total Votes)',
+        template='plotly_white',
+        hovermode="x unified", 
+        legend=dict(
+            yanchor="top",
+            y=0.99,
+            xanchor="left",
+            x=0.01,
+            bgcolor='rgba(255,255,255,0.8)'
+        ),
+        margin=dict(t=60, l=40, r=20, b=40)
+    )
+    
+    fig.update_xaxes(tickmode='linear', tick0=1, dtick=1, range=[1, 10])
 
     return fig
