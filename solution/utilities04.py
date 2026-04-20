@@ -9,8 +9,6 @@ def plot_top_anticipated_anime(stats_df, details_df):
     Merges stats and details to find the top 20 most anticipated anime 
     based on the 'plan_to_watch' count, returning a horizontal bar chart.
     """
-    import pandas as pd
-    import plotly.express as px
     
     
     stats = stats_df[['mal_id', 'plan_to_watch']].copy()
@@ -120,9 +118,7 @@ def plot_global_hype_density(stats_df, details_df):
     Create a Density Heatmap using ALL the 20,000+ anime in the dataset.
     Resolves the Plotly bug by calculating the logarithm mathematically with Numpy.
     """
-    import pandas as pd
-    import numpy as np
-    import plotly.express as px
+   
     
     id_col = 'mal_id' 
     
@@ -173,8 +169,6 @@ def plot_vanguard_demographics(stats_df, details_df):
     Create a Scatter Plot of the Top 500 anime colored by Target Demographic.
     Demonstrates which segment of the audience leads the global conquest.
     """
-    import pandas as pd
-    import plotly.express as px
     
     id_col = 'mal_id'
     
@@ -239,10 +233,7 @@ def plot_pre_release_bias(file_path):
     Use chunking to process large datasets
     without saturating RAM.
     """
-    import pandas as pd
-    import plotly.express as px
 
-    
     score_counts = pd.Series(dtype=int)
     chunk_size = 1000000  
 
@@ -288,8 +279,6 @@ def plot_bias_vs_reality(ptw_path, completed_path):
     Use a density area plot (Ridgeline/Density style)
     for a more elegant and modern visual impact.
     """
-    import pandas as pd
-    import plotly.graph_objects as go
 
     def get_score_distribution(file_path):
         score_counts = pd.Series(dtype=int)
@@ -360,5 +349,60 @@ def plot_bias_vs_reality(ptw_path, completed_path):
     )
     
     fig.update_xaxes(tickmode='linear', tick0=1, dtick=1, range=[1, 10])
+
+    return fig
+
+def plot_hype_vs_dropout_tiered(stats_df, details_df):
+    """
+    Analyze the correlation between hype (Plan to Watch) and drop rate,
+    segmenting titles into 'Tiers' (levels) of popularity to overcome
+    the problem of overplotting and visualize the median trend through a Box Plot.
+    """
+
+    id_col = 'mal_id'
+    
+    
+    df = pd.merge(stats_df[[id_col, 'plan_to_watch', 'dropped', 'completed']],
+                  details_df[[id_col, 'title', 'type']], on=id_col)
+                  
+    
+    df['plan_to_watch'] = pd.to_numeric(df['plan_to_watch'], errors='coerce')
+    df['dropped'] = pd.to_numeric(df['dropped'], errors='coerce')
+    df['completed'] = pd.to_numeric(df['completed'], errors='coerce')
+    df = df.dropna()
+    df = df[df['type'] == 'TV'].copy()
+    df = df[(df['completed'] + df['dropped']) > 5000].copy()
+
+    
+    df['drop_rate'] = (df['dropped'] / (df['completed'] + df['dropped'])) * 100
+
+    
+    bins = [0, 10000, 50000, 200000, float('inf')]
+    labels = ['Niche (<10k)', 'Medium (10k-50k)', 'Mainstream (50k-200k)', 'Blockbuster (>200k)']
+    df['hype_tier'] = pd.cut(df['plan_to_watch'], bins=bins, labels=labels)
+
+    
+    fig = px.box(
+        df,
+        x='hype_tier',
+        y='drop_rate',
+        color='hype_tier',
+        title='The Tourist Effect: Drop Rate Across Anticipation Tiers',
+        labels={
+            'hype_tier': 'Anticipation Level (Plan to Watch)', 
+            'drop_rate': 'Drop Rate (%)'
+        },
+        template='plotly_white',
+        points="all", 
+        color_discrete_sequence=px.colors.qualitative.Prism
+    )
+    
+    
+    fig.update_xaxes(categoryorder='array', categoryarray=labels)
+    fig.update_traces(marker=dict(opacity=0.1, size=3)) 
+    fig.update_layout(
+        showlegend=False,
+        margin=dict(t=60, l=40, r=20, b=40)
+    )
 
     return fig
