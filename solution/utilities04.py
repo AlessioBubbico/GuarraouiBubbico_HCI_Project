@@ -217,10 +217,10 @@ def plot_vanguard_demographics(stats_df, details_df):
         template='plotly_white', 
         opacity=0.8,
         color_discrete_map={
-            'Shounen (Young Male)': '#e74c3c',       # Rosso dominante (Arma principale)
-            'Seinen (Adult Male)': '#34495e',        # Blu scuro (Truppe veterane)
-            'Shoujo (Young Female)': '#e84393',      # Rosa
-            'General Audience / Unknown': '#bdc3c7'  # Grigio (Truppe generiche)
+            'Shounen (Young Male)': '#e74c3c',       
+            'Seinen (Adult Male)': '#34495e',        
+            'Shoujo (Young Female)': '#e84393',      
+            'General Audience / Unknown': '#bdc3c7'  
         }
     )
     
@@ -232,3 +232,52 @@ def plot_vanguard_demographics(stats_df, details_df):
     
     return fig
     
+
+def plot_pre_release_bias(file_path):
+    """
+    Analizza la distribuzione dei voti assegnati agli anime nello stato 'Plan to Watch'.
+    Utilizza la lettura a blocchi (chunking) per elaborare dataset di grandi dimensioni 
+    senza saturare la memoria RAM.
+    """
+    import pandas as pd
+    import plotly.express as px
+
+    
+    score_counts = pd.Series(dtype=int)
+    chunk_size = 1000000  
+
+
+    try:
+        for chunk in pd.read_csv(file_path, chunksize=chunk_size, usecols=['score']):
+            
+            valid_scores = chunk[chunk['score'] > 0]['score']
+            
+            counts = valid_scores.value_counts()
+            score_counts = score_counts.add(counts, fill_value=0)
+    except FileNotFoundError:
+        print(f"Errore: Il file {file_path} non è stato trovato. Verifica il percorso.")
+        return None
+
+    
+    score_counts = score_counts.sort_index()
+
+    
+    df_plot = pd.DataFrame({
+        'Score': score_counts.index.astype(int),
+        'Count': score_counts.values
+    })
+
+    fig = px.bar(
+        df_plot,
+        x='Score',
+        y='Count',
+        title='Pre-Release Bias: Score Distribution in "Plan to Watch" State',
+        labels={'Score': 'Assigned Score (1-10)', 'Count': 'Number of Ratings'},
+        template='plotly_white'
+    )
+
+    fig.update_xaxes(tickmode='linear', tick0=1, dtick=1)
+    fig.update_traces(marker_color='#2c3e50') 
+    fig.update_layout(margin=dict(t=60, l=40, r=20, b=40))
+
+    return fig
