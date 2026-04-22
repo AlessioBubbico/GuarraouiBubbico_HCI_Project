@@ -63,10 +63,10 @@ def plot_hype_source_sankey(stats_df, details_df):
     merged['source'] = merged['source'].replace(['Web manga', '4-koma manga'], 'Manga')
     merged['source'] = merged['source'].replace(['Unknown'], 'Other')
     
-    top_100 = merged.sort_values('plan_to_watch', ascending=False).head(100)
-    counts = top_100['source'].value_counts()
+    top_1000 = merged.sort_values('plan_to_watch', ascending=False).head(1000)
+    counts = top_1000['source'].value_counts()
     
-    labels = counts.index.tolist() + ["Top 100 Anticipated Anime"]
+    labels = counts.index.tolist() + ["Top 1000 Anticipated Anime"]
     target_idx = len(labels) - 1 
     
     source_indices = list(range(len(counts)))
@@ -104,7 +104,7 @@ def plot_hype_source_sankey(stats_df, details_df):
     )])
     
     fig.update_layout(
-        title_text="The Flow of Hype: Where do the Top 100 Anime come from?",
+        title_text="The Flow of Hype: Where do the Top 1000 Anime come from?",
         font=dict(size=14, color='black'),
         height=500,
         margin=dict(t=60, l=20, r=20, b=20),
