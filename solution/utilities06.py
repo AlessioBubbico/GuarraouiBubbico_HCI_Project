@@ -260,3 +260,138 @@ def plot_studio_experience_vs_score(details_df):
     )
  
     return fig
+
+def plot_specialisation_distribution(person_anime_works_df):
+    """
+    For each person in person_anime_works, normalises position names by
+    stripping episode/variant suffixes (e.g. 'Key Animation (ep 1)' -> 
+    'Key Animation'), then computes the number of distinct roles per person.
+    Plots the distribution as a log-scale histogram to reveal whether the
+    industry workforce tends toward specialisation (few roles) or versatility
+    (many roles).
+    No for-loops: uses str.replace, groupby and nunique entirely.
+    """
+    df = person_anime_works_df.copy()
+    df['position_clean'] = (
+        df['position']
+        .str.replace(r'\s*\(.*\)', '', regex=True)
+        .str.strip()
+    )
+ 
+    roles_per_person = (
+        df.groupby('person_mal_id')['position_clean']
+        .nunique()
+        .reset_index(name='distinct_roles')
+    )
+ 
+    median_val = roles_per_person['distinct_roles'].median()
+ 
+    fig = px.histogram(
+        roles_per_person,
+        x='distinct_roles',
+        nbins=50,
+        log_y=True,
+        title='Specialists or Generalists? Distribution of Distinct Roles per Professional',
+        labels={
+            'distinct_roles': 'Number of Distinct Roles',
+            'count': 'Number of Professionals (log scale)'
+        },
+        template='plotly_white',
+        color_discrete_sequence=['#2c3e50']
+    )
+ 
+    fig.add_vline(
+        x=median_val,
+        line_dash='dash',
+        line_color='#e74c3c',
+        annotation_text=f'Median: {int(median_val)} role(s)',
+        annotation_position='top right'
+    )
+ 
+    fig.update_layout(
+        margin=dict(t=60, l=40, r=20, b=40),
+        bargap=0.05
+    )
+ 
+    return fig
+
+def plot_specialisation_over_time(person_anime_works_df, details_df):
+    """
+    For each professional, computes their 'generation' as the decade of their
+    first credit in person_anime_works, then measures their average number of
+    distinct roles across their career.
+    A declining trend over decades would indicate increasing specialisation —
+    professionals becoming more focused on fewer roles over time.
+    No for-loops: uses str.replace, merge, groupby entirely.
+    """
+    df = person_anime_works_df.copy()
+    df['position_clean'] = (
+        df['position']
+        .str.replace(r'\s*\(.*\)', '', regex=True)
+        .str.strip()
+    )
+ 
+    # Join with start_date
+    df = df.merge(
+        details_df[['mal_id', 'start_date']],
+        left_on='anime_mal_id',
+        right_on='mal_id'
+    )
+    df['year'] = pd.to_datetime(df['start_date'], errors='coerce').dt.year
+    df = df.dropna(subset=['year'])
+    df['year'] = df['year'].astype(int)
+ 
+    # First year of each professional's career
+    first_year = (
+        df.groupby('person_mal_id')['year']
+        .min()
+        .reset_index(name='first_year')
+    )
+ 
+    # Distinct roles per professional
+    roles_per_person = (
+        df.groupby('person_mal_id')['position_clean']
+        .nunique()
+        .reset_index(name='distinct_roles')
+    )
+ 
+    merged = roles_per_person.merge(first_year, on='person_mal_id')
+ 
+    # Bucket into decades
+    bins = [1959, 1969, 1979, 1989, 1999, 2009, 2019, 2030]
+    labels = ['1960s', '1970s', '1980s', '1990s', '2000s', '2010s', '2020s']
+    merged['decade'] = pd.cut(merged['first_year'], bins=bins, labels=labels)
+    merged = merged.dropna(subset=['decade'])
+ 
+    avg_roles = (
+        merged.groupby('decade', observed=True)['distinct_roles']
+        .median()
+        .reset_index(name='median_roles')
+    )
+ 
+    fig = px.line(
+        avg_roles,
+        x='decade',
+        y='median_roles',
+        markers=True,
+        title='Growing Specialisation? Median Distinct Roles by Professional Generation',
+        labels={
+            'decade': 'Career Start Decade',
+            'median_roles': 'Median Distinct Roles per Professional'
+        },
+        template='plotly_white',
+        color_discrete_sequence=['#e74c3c']
+    )
+ 
+    fig.update_traces(
+        marker=dict(size=10, color='#e74c3c', line=dict(width=2, color='white')),
+        line=dict(width=3)
+    )
+ 
+    fig.update_layout(
+        margin=dict(t=60, l=40, r=20, b=40)
+    )
+ 
+    return fig
+
+
