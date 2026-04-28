@@ -617,3 +617,151 @@ def plot_va_experience_vs_score(voice_works_df, details_df):
  
     return fig
 
+# 6.3
+
+def plot_dubbing_languages_overview(voice_works_df):
+    """
+    Computes the total number of dubbing credits per language across
+    the entire dataset and plots a horizontal bar chart.
+    Gives an immediate overview of which languages have the largest
+    dubbing infrastructure in absolute terms.
+    No for-loops: uses groupby and sort_values entirely.
+    """
+    lang_counts = (
+        voice_works_df.groupby('language')['person_mal_id']
+        .count()
+        .reset_index(name='credits')
+        .sort_values('credits', ascending=True)
+    )
+ 
+    fig = px.bar(
+        lang_counts,
+        x='credits',
+        y='language',
+        orientation='h',
+        title='The Languages of Anime: Total Dubbing Credits by Language',
+        labels={
+            'credits': 'Total Dubbing Credits',
+            'language': ''
+        },
+        template='plotly_white',
+        color='credits',
+        color_continuous_scale='Reds'
+    )
+ 
+    fig.update_layout(
+        coloraxis_showscale=False,
+        margin=dict(t=60, l=40, r=20, b=40)
+    )
+ 
+    return fig
+
+def plot_languages_vs_score(voice_works_df, details_df):
+    """
+    For each anime, computes the number of distinct dubbing languages
+    and plots the median score per language count as a line chart with
+    the distribution of scores shown as a box plot underneath.
+    Reveals whether anime dubbed in more languages tend to score higher.
+    No for-loops: uses groupby, merge and median entirely.
+    """
+    lang_count = (
+        voice_works_df.groupby('anime_mal_id')['language']
+        .nunique()
+        .reset_index(name='lang_count')
+    )
+ 
+    merged = lang_count.merge(
+        details_df[['mal_id', 'title', 'score']],
+        left_on='anime_mal_id',
+        right_on='mal_id'
+    )
+    merged['score'] = pd.to_numeric(merged['score'], errors='coerce')
+    merged = merged.dropna(subset=['score'])
+ 
+    fig = px.box(
+        merged,
+        x='lang_count',
+        y='score',
+        title='A Quality Signal: Anime Score by Number of Dubbing Languages',
+        labels={
+            'lang_count': 'Number of Dubbing Languages',
+            'score': 'Anime Score'
+        },
+        template='plotly_white',
+        color='lang_count',
+        color_discrete_sequence=px.colors.sequential.Oranges[1:]
+    )
+ 
+    # Add median line on top
+    medians = merged.groupby('lang_count')['score'].median().reset_index()
+ 
+    fig.add_trace(go.Scatter(
+        x=medians['lang_count'],
+        y=medians['score'],
+        mode='lines+markers',
+        name='Median Score',
+        line=dict(color='#2c3e50', width=2.5, dash='dash'),
+        marker=dict(size=8, color='#2c3e50')
+    ))
+ 
+    fig.update_traces(marker=dict(opacity=0.2, size=3), selector=dict(type='box'))
+    fig.update_layout(
+        showlegend=True,
+        coloraxis_showscale=False,
+        margin=dict(t=60, l=40, r=20, b=40),
+        xaxis=dict(tickmode='linear', tick0=1, dtick=1)
+    )
+ 
+    return fig
+
+def plot_languages_vs_year(voice_works_df, details_df):
+    """
+    For each anime, computes the number of distinct dubbing languages
+    and plots the distribution of release years per language count
+    as a box plot.
+    Reveals whether mono-language anime are exclusively old productions
+    or whether modern anime also remain largely undubbed in foreign languages.
+    No for-loops: uses groupby and merge entirely.
+    """
+    lang_count = (
+        voice_works_df.groupby('anime_mal_id')['language']
+        .nunique()
+        .reset_index(name='lang_count')
+    )
+ 
+    merged = lang_count.merge(
+        details_df[['mal_id', 'start_date']],
+        left_on='anime_mal_id',
+        right_on='mal_id'
+    )
+    merged['year'] = pd.to_datetime(merged['start_date'], errors='coerce').dt.year
+    merged = merged.dropna(subset=['year'])
+    merged['year'] = merged['year'].astype(int)
+    merged['lang_count'] = merged['lang_count'].astype(str)
+ 
+    fig = px.violin(
+        merged,
+        x='lang_count',
+        y='year',
+        color='lang_count',
+        title='Old Classics or Modern Hits? Release Year Distribution by Number of Dubbing Languages',
+        labels={
+            'lang_count': 'Number of Dubbing Languages',
+            'year': 'Release Year'
+        },
+        template='plotly_white',
+        color_discrete_sequence=px.colors.sequential.Reds[1:],
+        category_orders={'lang_count': [str(i) for i in range(1, 12)]},
+        box=True,
+        points=False
+    )
+ 
+    fig.update_traces(marker=dict(opacity=0.2, size=3))
+    fig.update_layout(
+        showlegend=False,
+        margin=dict(t=60, l=40, r=20, b=40)
+    )
+ 
+    return fig
+
+
