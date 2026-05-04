@@ -12,55 +12,120 @@ ABGC  = 'rgba(22,27,34,0.92)'
 
 
 
-# CHART 1 : historical timeline of formats 
-def get_historical_formats_chart():
-    details_df = pd.read_csv('../data/optimized/details_optimized.csv')
-    
-    
-    details_df['year'] = pd.to_datetime(details_df['start_date'], errors='coerce').dt.year
-    
-    formats_to_keep = ['TV', 'OVA', 'Movie', 'ONA']
-    historical_df = details_df[details_df['type'].isin(formats_to_keep)].dropna(subset=['year'])
-    
-    timeline_df = historical_df.groupby(['year', 'type'], as_index=False).size()
-    timeline_df.rename(columns={'size': 'production_count'}, inplace=True)
-    
-    historical_df_sorted = timeline_df.sort_values(by=['year', 'type'])
-    
-    fig_timeline = px.line(
-        historical_df_sorted,
-        x='year',
-        y='production_count',
-        color='type',
-        title='Macroeconomic Evolution of Anime: Detailed Production Volume by Format',
-        labels={
-            'year': 'Release Year', 
-            'production_count': 'Total Productions',
-            'type': 'Media Format'
-        },
-        template='plotly_dark'
+
+##################################################
+#    CHART 1 : historical timeline of formats    #
+##################################################
+
+def get_dataset_overview_chart(path='../data/optimized/details_optimized.csv'):
+    df = pd.read_csv(path)
+    df['year'] = (
+        pd.to_datetime(df['start_date'], errors='coerce', utc=True)
+        .dt.year.astype('Int64')
+    )
+    df['decade'] = (df['year'] // 10 * 10).astype('Int64')
+
+    # Identificazione dell'intervallo reale presente nel dataset
+    min_year = df['year'].min()
+    max_year = df['year'].max()
+    total_titles = len(df)
+
+    # Pannello Sinistro: Conteggio titoli per decade (Bar Chart)
+    # Rimuoviamo il query statico per includere tutto l'intervallo
+    decade_counts = (
+        df.dropna(subset=['decade'])
+        .groupby('decade')
+        .size()
+        .reset_index(name='count')
+        .sort_values('decade')
+    )
+    decade_counts['decade'] = decade_counts['decade'].astype(int)
+    decade_counts['label']  = decade_counts['decade'].astype(str) + 's'
+
+    # Pannello Destro: Composizione per formato (Pie Chart)
+    TYPE_GROUP = {
+        'TV':'TV', 'Movie':'Movie', 'OVA':'OVA',
+        'ONA':'ONA', 'Music':'Music', 'Special':'Special',
+    }
+    df['type_group'] = df['type'].map(TYPE_GROUP).fillna('Other')
+    type_counts = (
+        df.groupby('type_group')
+        .size()
+        .reset_index(name='count')
+        .sort_values('count', ascending=False)
     )
     
-    fig_timeline.update_traces(line=dict(width=3))
-    
-    fig_timeline.update_layout(
-        hovermode="x unified",
-        legend=dict(
-            orientation="h",
-            yanchor="bottom",
-            y=1.02,
-            xanchor="right",
-            x=1
+    # Creazione Subplots
+    fig = make_subplots(
+        rows=1, cols=2,
+        column_widths=[0.55, 0.45],
+        subplot_titles=[
+            f'Titles produced by decade ({min_year} - {max_year})',
+            'Catalogue composition by format',
+        ],
+        specs=[[{'type': 'bar'}, {'type': 'domain'}]],
+    )
+
+    # Definizione colori (estesa per coprire più decadi se necessario)
+    DECADE_COLORS = [
+        '#1a2a3a','#1e3a5f','#1a5276','#1f618d',
+        '#2e86c1','#3498db','#58a6ff','#79c0ff',
+        '#a5d6ff','#c8e1ff'
+    ]
+
+    # Aggiunta Bar Chart
+    fig.add_trace(go.Bar(
+        x=decade_counts['label'],
+        y=decade_counts['count'],
+        marker_color=DECADE_COLORS * (len(decade_counts) // len(DECADE_COLORS) + 1),
+        marker_line=dict(color='#0d1117', width=0.8),
+        text=decade_counts['count'].apply(lambda v: f'{v:,}'),
+        textposition='outside',
+        hovertemplate='%{x}: %{y:,} titles<extra></extra>',
+        showlegend=False,
+    ), row=1, col=1)
+
+    # Aggiunta Pie Chart
+    fig.add_trace(go.Pie(
+        labels=type_counts['type_group'],
+        values=type_counts['count'],
+        hole=0.5,
+        marker=dict(
+            colors=['#58a6ff','#3fb950','#d2a8ff',
+                    '#ffa657','#f85149','#79c0ff','#8b949e'],
+            line=dict(color='#0d1117', width=1.5),
         ),
-        width=1200, 
-        height=800
+        texttemplate='<b>%{label}</b><br>%{percent}',
+        hovertemplate='<b>%{label}</b><br>%{value:,} titles<br>%{percent}<extra></extra>',
+        showlegend=False,
+    ), row=1, col=2)
+
+    # Annotazione centrale dinamica
+    fig.add_annotation(
+        text=f'<b>{total_titles:,}</b><br>total titles',
+        x=0.78, y=0.5,
+        xref='paper', yref='paper',
+        showarrow=False,
+        font=dict(size=13),
     )
-    
-    return fig_timeline
+
+    # Layout finale (senza range fisso sull'asse Y)
+    fig.update_layout(
+        template='plotly_dark',
+        margin=dict(t=70, b=50, l=60, r=40),
+        title='The Anime Universe at a Glance',
+        width=1200, height=480,
+    )
+
+    return fig
 
 
 
-# CHART 2 : Scale of global audience
+
+##################################################
+#    CHART 2 : Scale of global audience          #
+##################################################
+
 def get_conquest_scale_chart(path='../data/optimized/details_optimized.csv'):
     df = pd.read_csv(path)
     df['year'] = (
@@ -189,7 +254,12 @@ def get_conquest_scale_chart(path='../data/optimized/details_optimized.csv'):
 
 
 
-#CHART 3: titles that became global hits
+
+
+##################################################
+#    CHART 3 : Top 25Largest global audience     #
+##################################################
+
 def get_global_hits_scatter(path='../data/optimized/details_optimized.csv'):
     df = pd.read_csv(path)
     df['year'] = (
@@ -197,122 +267,130 @@ def get_global_hits_scatter(path='../data/optimized/details_optimized.csv'):
         .dt.year.astype('Int64')
     )
 
-    hits = (
+    top25 = (
         df.dropna(subset=['year', 'score', 'members', 'genres'])
-        .query('members >= 500_000 and 1917 <= year <= 2025')
+        .query('members >= 500_000 and 1960 <= year <= 2024')
+        .nlargest(25, 'members')
         .copy()
     )
-    hits['year']        = hits['year'].astype(int)
-    hits['first_genre'] = hits['genres'].str.split(', ').str[0]
+    top25['year'] = top25['year'].astype(int)
+    top25['first_genre'] = top25['genres'].str.split(', ').str[0]
 
-    TOP_GENRES = ['Action', 'Drama', 'Comedy', 'Adventure',
-                  'Sports', 'Mystery', 'Romance']
-    hits['genre_group'] = hits['first_genre'].where(
-        hits['first_genre'].isin(TOP_GENRES), 'Other'
-    )
+    # Expanded mapping — handles Supernatural, Award Winning correctly
+    GENRE_MAP = {
+        'Action'       : 'Action',
+        'Drama'        : 'Drama',
+        'Comedy'       : 'Comedy',
+        'Adventure'    : 'Adventure',
+        'Sports'       : 'Sports',
+        'Mystery'      : 'Mystery',
+        'Romance'      : 'Romance',
+        'Supernatural' : 'Thriller / Supernatural',
+        'Award Winning': 'Award Winning',
+        'Sci-Fi'       : 'Sci-Fi',
+    }
+    top25['genre_label'] = top25['first_genre'].map(GENRE_MAP).fillna('Other')
 
     GENRE_COLORS = {
-        'Action'   : '#f85149',
-        'Drama'    : '#58a6ff',
-        'Comedy'   : '#e3b341',
-        'Adventure': '#ffa657',
-        'Sports'   : '#3fb950',
-        'Mystery'  : '#56d364',
-        'Romance'  : '#ff7eb6',
-        'Other'    : '#8b949e',
+        'Action'                : '#f85149',
+        'Drama'                 : '#58a6ff',
+        'Comedy'                : '#e3b341',
+        'Adventure'             : '#ffa657',
+        'Sports'                : '#3fb950',
+        'Mystery'               : '#56d364',
+        'Romance'               : '#ff7eb6',
+        'Thriller / Supernatural': '#d2a8ff',
+        'Award Winning'         : '#79c0ff',
+        'Sci-Fi'                : '#f0883e',
+        'Other'                 : '#8b949e',
     }
 
-    top_title = hits.nlargest(1, 'members').iloc[0]
+    top25 = top25.sort_values('members', ascending=True)
+    top25['label'] = top25['title'] + '  (' + top25['year'].astype(str) + ')'
+    top25['color'] = top25['genre_label'].map(GENRE_COLORS)
 
-    fig = px.scatter(
-        hits,
-        x='year',
-        y='members',
-        color='genre_group',
-        size='score',
-        size_max=30,
-        color_discrete_map=GENRE_COLORS,
-        hover_name='title',
-        custom_data=['title', 'year', 'members', 'score', 'genre_group'],
-        labels={
-            'year'       : 'Year',
-            'members'    : 'Total members',
-            'genre_group': 'Genre',
-        },
-        title='The Titles That Conquered the World — 494 Anime with 500K+ Members (1986–2024)',
-    )
+    fig = go.Figure()
 
-    fig.update_traces(
-        marker=dict(opacity=0.82, line=dict(color=PAPER, width=0.8)),
+    fig.add_trace(go.Bar(
+        x=top25['members'],
+        y=top25['label'],
+        orientation='h',
+        marker_color=top25['color'],
+        marker_line=dict(color=PAPER, width=0.6),
+        customdata=top25[['title', 'year', 'score', 'genre_label']].values,
         hovertemplate=(
             '<b>%{customdata[0]}</b><br>'
             'Year: %{customdata[1]}<br>'
-            'Members: %{customdata[2]:,}<br>'
-            'Score: %{customdata[3]}<br>'
-            'Genre: %{customdata[4]}<extra></extra>'
+            'Members: %{x:,}<br>'
+            'Score: %{customdata[2]}<br>'
+            'Genre: %{customdata[3]}<extra></extra>'
         ),
+    ))
+
+    # Score as text annotation on each bar
+    top25['score_label'] = top25['score'].apply(lambda v: f'⭐ {v:.2f}')
+    fig.add_trace(go.Bar(
+        x=[0] * len(top25),
+        y=top25['label'],
+        orientation='h',
+        text=top25['score_label'],
+        textposition='outside',
+        textfont=dict(size=9, color='rgba(230,237,243,0.6)'),
+        marker_color='rgba(0,0,0,0)',
+        hoverinfo='skip',
+        showlegend=False,
+    ))
+
+    # Era boundary vertical lines
+    fig.add_vline(
+        x=0, line_width=0,  # invisible anchor
+    )
+    fig.add_annotation(
+        x=4_230_312 * 0.05, y=24,
+        text='← Pre-streaming era titles still dominate the top',
+        showarrow=False,
+        font=dict(size=9, color='rgba(230,237,243,0.4)'),
+        xanchor='left',
     )
 
-    fig.add_vrect(
-        x0=1984, x1=1999,
-        fillcolor='rgba(210,168,255,0.05)', line_width=0,
-        annotation_text='VHS & OVA era',
-        annotation_position='top left',
-        annotation_font=dict(size=9, color='rgba(230,237,243,0.3)'),
-    )
-    fig.add_vrect(
-        x0=1999, x1=2012,
-        fillcolor='rgba(88,166,255,0.05)', line_width=0,
-        annotation_text='DVD & fansub era',
-        annotation_position='top left',
-        annotation_font=dict(size=9, color='rgba(230,237,243,0.3)'),
-    )
-    fig.add_vrect(
-        x0=2012, x1=2024,
-        fillcolor='rgba(255,166,87,0.06)', line_width=0,
-        annotation_text='Streaming era',
-        annotation_position='top left',
-        annotation_font=dict(size=9, color='rgba(230,237,243,0.3)'),
-    )
-
-    fig.add_annotation(
-        x=1988, y=928_332,
-        text='<b>Akira (1988)</b>',
-        showarrow=True, arrowhead=2,
-        arrowcolor='#d2a8ff', ax=-70, ay=-40,
-        font=dict(size=9, color='#d2a8ff'),
-        bgcolor=ABGC, bordercolor='#d2a8ff', borderwidth=1, borderpad=4,
-    )
-    fig.add_annotation(
-        x=1995, y=1_962_199,
-        text='<b>Evangelion (1995)</b>',
-        showarrow=True, arrowhead=2,
-        arrowcolor='#79c0ff', ax=90, ay=-40,
-        font=dict(size=9, color='#79c0ff'),
-        bgcolor=ABGC, bordercolor='#79c0ff', borderwidth=1, borderpad=4,
-    )
-    fig.add_annotation(
-        x=int(top_title['year']), y=top_title['members'],
-        text=f"<b>{top_title['title']}</b><br>{top_title['members']:,} members",
-        showarrow=True, arrowhead=2,
-        arrowcolor='#f85149', ax=70, ay=-45,
-        font=dict(size=9, color='#f85149'),
-        bgcolor=ABGC, bordercolor='#f85149', borderwidth=1, borderpad=4,
-    )
+    # Build manual legend via invisible scatter traces
+    legend_genres = top25['genre_label'].unique()
+    for genre in legend_genres:
+        fig.add_trace(go.Bar(
+            x=[None], y=[None],
+            name=genre,
+            marker_color=GENRE_COLORS.get(genre, '#8b949e'),
+            showlegend=True,
+        ))
 
     fig.update_layout(
         paper_bgcolor=PAPER,
         plot_bgcolor=BG,
         font=dict(color=FONT, family='Inter, sans-serif', size=11),
-        margin=dict(t=70, b=50, l=70, r=40),
-        xaxis=dict(title='Year', gridcolor=GRID, zerolinecolor=GRID, dtick=4),
-        yaxis=dict(title='Total members', gridcolor=GRID, zerolinecolor=GRID),
-        legend=dict(
-            bgcolor=ABGC, bordercolor=GRID,
-            borderwidth=1, title='Primary Genre',
+        margin=dict(t=70, b=50, l=320, r=80),
+        title='The 25 Anime That Conquered the World — Ranked by Global Audience',
+        xaxis=dict(
+            title='Total member-additions',
+            gridcolor=GRID,
+            zerolinecolor=GRID,
+            tickformat=',.0f',
         ),
-        hovermode='closest',
+        yaxis=dict(
+            gridcolor=GRID,
+            zerolinecolor=GRID,
+            tickfont=dict(size=10),
+        ),
+        barmode='overlay',
+        showlegend=True,
+        legend=dict(
+            bgcolor=ABGC,
+            bordercolor=GRID,
+            borderwidth=1,
+            title='Primary Genre',
+            font=dict(size=10),
+        ),
         width=1200,
-        height=620,
+        height=700,
     )
     return fig
+
