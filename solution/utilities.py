@@ -31,7 +31,7 @@ def calculate_chunk_stats(chunk):
 def split_ratings_by_status(input_path, output_dir, chunk_size=1_000_000):
     """
     Reads the large ratings CSV file in chunks and splits it into 3 separate files 
-    based on the 'status' column (SENZA FOR LOOP).
+    based on the 'status' column.
     """
     if not os.path.exists(output_dir):
         os.makedirs(output_dir)
@@ -63,7 +63,7 @@ def split_ratings_by_status(input_path, output_dir, chunk_size=1_000_000):
                     files['completed'], mode='a', index=False, header=first_chunk
                 )
             except:
-                pass  # Empty result set
+                pass 
             
             try:
                 chunk.query("status == 'plan_to_watch'").to_csv(
@@ -89,7 +89,7 @@ def split_ratings_by_status(input_path, output_dir, chunk_size=1_000_000):
 
 def process_and_clean_ratings(file_path):
     """
-    Loads, cleans, and optimizes a ratings CSV (SENZA FOR LOOP).
+    Loads, cleans, and optimizes a ratings CSV.
     """
     filename = os.path.basename(file_path)
     print(f"Processing file: {filename}")
@@ -133,14 +133,13 @@ def process_and_clean_ratings(file_path):
 
 def clean_text_lists(df, columns_list):
     """
-    Cleans multiple columns containing stringified lists .
+    Cleans string representations of lists in specified columns.
     """
-    valid_cols = [c for c in columns_list if c in df.columns]
-    
-    if valid_cols:
-        df[valid_cols] = df[valid_cols].map(
-            lambda x: str(x).replace("[", "").replace("]", "").replace("'", "")
-            if pd.notna(x) else x
+    valid_cols = pd.Index(columns_list).intersection(df.columns)
+    if not valid_cols.empty:
+        df[valid_cols] = df[valid_cols].apply(
+            lambda col: col.where(col.isna(), 
+                col.astype(str).str.replace(r"[\[\]']", "", regex=True))
         )
     return df
 
@@ -149,24 +148,26 @@ def optimize_anime_dtypes(df):
     """
     Optimizes data types in anime dataframe (VETTORIZZATO).
     """
-    cat_cols = ['type', 'status', 'source', 'rating', 'season', 
-        'genres', 'studios', 'themes', 'demographics', 
-        'producers', 'licensors', 'streaming', 'explicit_genres']
-    existing_cat = [c for c in cat_cols if c in df.columns]
-    df[existing_cat] = df[existing_cat].astype('category')
+    cat_cols = pd.Index(['type', 'status', 'source', 'rating', 'season',
+                         'genres', 'studios', 'themes', 'demographics',
+                         'producers', 'licensors', 'streaming', 'explicit_genres'])
     
-    int_cols = ['episodes', 'rank', 'popularity', 'members', 'favorites', 'scored_by']
-    existing_int = [c for c in int_cols if c in df.columns]
+    int_cols = pd.Index(['episodes', 'rank', 'popularity', 'members', 'favorites', 'scored_by'])
+
+    existing_cat = cat_cols.intersection(df.columns)
+    existing_int = int_cols.intersection(df.columns)
+
+    df[existing_cat] = df[existing_cat].astype('category')
     
     df[existing_int] = df[existing_int].apply(pd.to_numeric, errors='coerce')
     df[existing_int] = df[existing_int].round().astype('Int64')
-    
+
     return df
 
 
 def analyze_missing_data(df):
     """
-    Analyzes missing data per column (COMPLETAMENTE VETTORIZZATO).
+    Analyzes missing data per column.
     """
     missing_count = df.isnull().sum()
     missing_count = missing_count[missing_count > 0]
