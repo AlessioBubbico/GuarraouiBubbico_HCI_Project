@@ -47,9 +47,6 @@ def normalize_country_names(country_counts_df):
     return df
         
     
-    
-
-
 def make_country_bar_chart(country_counts_df):
     """
     Creates a horizontal bar chart showing the distribution of users per country.
@@ -124,8 +121,85 @@ def make_heatmap(map_data_df):
         )
     )
     
-    return fig
+    return fig 
 
+def make_animated_heatmap(profiles_df):
+    """
+    Crea una mappa coropletica animata che mostra come la comunità anime si è diffusa nel tempo.
+    La mappa si colora in base al numero cumulativo di utenti iscritti per paese, 
+    seguendo la timeline della colonna 'joined'.
+    
+    Args:
+        profiles_df: DataFrame con colonne 'joined' e 'location'
+    
+    Returns:
+        Figura Plotly animata con una choropleth map interattiva
+    """
+
+    df = profiles_df.dropna(subset=['joined', 'location']).copy()
+    
+    df['year'] = pd.to_datetime(df['joined'], errors='coerce').dt.year
+    df['country'] = df['location'].str.split(',').str[-1].str.strip()
+    df['country'] = df['country'].replace(COUNTRY_MAPPING)
+    
+    df = df.dropna(subset=['year'])
+    df['year'] = df['year'].astype(int)
+
+    start_year = df['year'].min()
+    end_year = df['year'].max()
+    all_years = range(start_year, end_year + 1)
+    all_countries = df['country'].unique()
+    
+    
+    idx = pd.MultiIndex.from_product([all_countries, all_years], names=['country', 'year'])
+    
+    df_counts = df.groupby(['country', 'year']).size().reset_index(name='new_users')
+    
+    df_full = df_counts.set_index(['country', 'year']).reindex(idx, fill_value=0).reset_index()
+    
+    
+    df_full = df_full.sort_values(by=['country', 'year'])
+    df_full['total_users'] = df_full.groupby('country')['new_users'].cumsum()
+    
+    df_full['log_users'] = np.log10(df_full['total_users'] + 1)
+    max_log = df_full['log_users'].max()
+
+    fig = px.choropleth(
+        df_full,
+        locations='country',
+        locationmode='country names',
+        color='log_users',
+        hover_name='country',
+        hover_data={'log_users': False, 'total_users': True, 'new_users': True, 'year': True},
+        animation_frame='year',
+        color_continuous_scale='Spectral_r',
+        range_color=[0, max_log],
+        title='Global Diffusion of the Anime Community Over Time'
+    )
+    
+    fig.update_layout(
+        geo=dict(showframe=False, showcoastlines=True, projection_type='equirectangular'),
+        margin=dict(l=0, r=0, t=60, b=0),
+        height=600,
+        coloraxis_colorbar=dict(
+            title="Cumulative Users",
+            tickvals=[0, 1, 2, 3, 4, 5], 
+            ticktext=['1', '10', '100', '1k', '10k', '100k+'], 
+        )
+    )
+    
+    fig.update_layout(
+        updatemenus=[{
+            'type': 'buttons',
+            'showactive': False,
+            'buttons': [
+                {'label': 'Play', 'method': 'animate', 'args': [None, {'frame': {'duration': 500}}]},
+                {'label': 'Pause', 'method': 'animate', 'args': [[None], {'frame': {'duration': 0}, 'transition': {'duration': 0}}]}
+            ]
+        }]
+    )
+    
+    return fig
 # ==========================================
 # 2. TEMPORAL TRENDS FUNCTIONS
 # ==========================================
@@ -282,7 +356,8 @@ def plot_gender_breakdown(profiles_df):
     
     df = profiles_df.copy()
     
-    df['gender'] = df['gender'].fillna('Not Specified')
+    # DOPO
+    df['gender'] = df['gender'].cat.add_categories('Not Specified').fillna('Not Specified')
     
     df['gender'] = df['gender'].str.capitalize()
     
@@ -326,13 +401,13 @@ def process_demographic_trends(ratings_file_path, profiles_df, anime_details_df,
     Returns:
     - pd.DataFrame: Aggregated view counts grouped by gender and anime demographics.
     """
-    import pandas as pd
     
     print("Starting chunked extraction for demographic trends...")
     
     # 1. Prepare reference datasets in memory
     prof_mini = profiles_df[['username', 'gender']].copy()
-    prof_mini['gender'] = prof_mini['gender'].fillna('Not Specified').str.capitalize()
+    # DOPO
+    prof_mini['gender'] = prof_mini['gender'].cat.add_categories('Not Specified').fillna('Not Specified').str.capitalize()
     
     anime_mini = anime_details_df[['mal_id', 'demographics']].copy()
     anime_mini = anime_mini.dropna(subset=['demographics'])
@@ -354,11 +429,11 @@ def process_demographic_trends(ratings_file_path, profiles_df, anime_details_df,
         merged = merged.merge(anime_mini, left_on='anime_id', right_on='mal_id', how='inner')
         
         # Aggregate the chunk
-        chunk_trend = merged.groupby(['gender', 'demographics']).size().reset_index(name='view_count')
+        chunk_trend = merged.groupby(['gender', 'demographics'], observed=True).size().reset_index(name='view_count')
         accumulated_trends = pd.concat([accumulated_trends, chunk_trend])
         
     # 4. Final aggregation
-    final_trends = accumulated_trends.groupby(['gender', 'demographics'])['view_count'].sum().reset_index()
+    final_trends = accumulated_trends.groupby(['gender', 'demographics'], observed=True)['view_count'].sum().reset_index()
     print("Data processing completed successfully!")
     
     return final_trends
@@ -397,8 +472,6 @@ def plot_drop_rate_by_gender(profiles_df):
     its distribution across genders using a Violin Plot.
     Includes an inner box plot for summary statistics.
     """
-    import pandas as pd
-    import plotly.express as px
     
     df = profiles_df.dropna(subset=['completed', 'dropped', 'gender']).copy()
 
@@ -408,7 +481,8 @@ def plot_drop_rate_by_gender(profiles_df):
     df = df.dropna(subset=['completed', 'dropped'])
     df = df[df['completed'] >= 10]
     
-    df['gender'] = df['gender'].fillna('Not specified').str.capitalize()
+    
+    df['gender'] = df['gender'].cat.add_categories('Not specified').fillna('Not specified').str.capitalize()
     
     df['drop_rate'] = (df['dropped'] / (df['completed'] + df['dropped'])) * 100
     
@@ -489,7 +563,7 @@ def plot_engagement_demographics(profiles_df):
     df = profiles_df.dropna(subset=['completed', 'gender']).copy()
     df['completed'] = pd.to_numeric(df['completed'], errors='coerce')
     df = df.dropna(subset=['completed'])
-    df['gender'] = df['gender'].fillna('Not specified').str.capitalize()
+    df['gender'] = df['gender'].cat.add_categories('Not specified').fillna('Not specified').str.capitalize()
     
     bins = [-1, 50, 200, 500, 1500]
     labels = ['Casual (0-50)', 'Regular (51-200)', 'Dedicated (201-500)', 'Hardcore (501-1500)']
