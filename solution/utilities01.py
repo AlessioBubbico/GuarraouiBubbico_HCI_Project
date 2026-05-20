@@ -4,6 +4,7 @@ import plotly.express as px
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 from functools import reduce
+from pathlib import Path
 
 
 BG    = '#0d1117'                  
@@ -39,7 +40,10 @@ TYPE_GROUP_MAP = {
 }
 
 
-def _load(path='../data/optimized/details_optimized.csv'):
+def _load(path=None):
+    if path is None:
+        path = Path(__file__).resolve().parent.parent / 'data' / 'optimized' / 'details_optimized.csv'
+
     df = pd.read_csv(path)
     df['year'] = (
         pd.to_datetime(df['start_date'], errors='coerce', utc=True)
@@ -58,13 +62,11 @@ def _load(path='../data/optimized/details_optimized.csv'):
 
 
 # Graph of the prologue
-def get_dataset_overview_chart(path='../data/optimized/details_optimized.csv'):
-    df = pd.read_csv(path, parse_dates=['start_date'])
-    df['year'] = df['start_date'].dt.year.astype('Int64')
-    df['decade'] = (df['year'] // 10 * 10).astype('Int64')
+def get_dataset_overview_chart(path=None):
+    df = _load(path)
 
-    min_year = df['year'].min()
-    max_year = df['year'].max()
+    min_year = int(df['year'].min())
+    max_year = int(df['year'].max())
     total_titles = len(df)
 
     decade_counts = (
@@ -138,7 +140,7 @@ def get_dataset_overview_chart(path='../data/optimized/details_optimized.csv'):
 
 
 # Graph of the historical history of anime 
-def get_historical_formats_chart(path='../data/optimized/details_optimized.csv'):
+def get_historical_formats_chart(path=None):
 
     df = _load(path)
     
@@ -183,7 +185,8 @@ def get_historical_formats_chart(path='../data/optimized/details_optimized.csv')
             fill=None,
             hovertemplate=f'<b>{fmt}</b><br>Year: %{{x}}<br>Titles: %{{y}}<extra></extra>',
         ))
-    np.vectorize(add_format_trace)(all_formats)
+    for fmt in all_formats:
+        add_format_trace(fmt)
     fig.update_layout(
         paper_bgcolor=PAPER,
         plot_bgcolor=BG,
@@ -216,57 +219,219 @@ def get_historical_formats_chart(path='../data/optimized/details_optimized.csv')
         height=1000,
     )
     
+
+def get_seasonal_rhythm_heatmap(path=None, start_year=1960, anime_type=None):
+    df = _load(path)
+
+    subset = df.dropna(subset=['year', 'season']).copy()
+    subset['year'] = subset['year'].astype(int)
+    subset = subset[subset['year'] >= start_year]
+
+    if anime_type is not None:
+        subset = subset[subset['type'] == anime_type]
+
+    season_order = ['Winter', 'Spring', 'Summer', 'Fall']
+
+    seasonal_counts = (
+        subset.groupby(['season', 'year'])
+        .size()
+        .reset_index(name='count')
+    )
+
+    pivot = (
+        seasonal_counts
+        .pivot(index='season', columns='year', values='count')
+        .fillna(0)
+        .reindex(season_order)
+    )
+
+    title_type = "All formats" if anime_type is None else anime_type
+
+    fig = go.Figure(data=go.Heatmap(
+        z=pivot.values,
+        x=pivot.columns,
+        y=pivot.index,
+        colorscale='Blues',
+        colorbar=dict(title='Titles released'),
+        hovertemplate=(
+            '<b>%{y}</b><br>' +
+            'Year: %{x}<br>' +
+            'Titles released: %{z:,.0f}' +
+            '<extra></extra>'
+        )
+    ))
+
+    fig.update_layout(
+        title=(
+            f'<b>The Seasonalization of Anime Production</b><br>'
+            f'<sub>Release density by season and year — {title_type}</sub>'
+        ),
+        paper_bgcolor=PAPER,
+        plot_bgcolor=PAPER,
+        font=dict(color=FONT, family='Inter, sans-serif', size=11),
+        width=1400,
+        height=520,
+        margin=dict(t=80, b=50, l=80, r=40),
+        xaxis=dict(
+            title='Release year',
+            dtick=5,
+            showgrid=False
+        ),
+        yaxis=dict(
+            title='Broadcast season'
+        )
+    )
+
     return fig
 
 
 
-# Graph of the anime released each season by year 
-def get_seasonal_production_patterns(path='../data/optimized/details_optimized.csv'):
 
-    details_df = pd.read_csv(path)
-    seasonal_df = details_df.dropna(subset=['year', 'season']).copy()
-    seasonal_df['year'] = seasonal_df['year'].astype(int)
-    
-    def create_format_heatmap(format_type, format_label, color_scale):
-        format_df = seasonal_df[seasonal_df['type'] == format_type]
-        
-        # Aggregate by season and year
-        season_agg = format_df.groupby(['season', 'year'], as_index=False).size()
-        season_agg.rename(columns={'size': 'count'}, inplace=True)
-        pivot_data = season_agg.pivot(index='season', columns='year', values='count').fillna(0)
-        season_order = ['winter', 'spring', 'summer', 'fall']
-        
-        def get_valid_season(s):
-            return s if s in pivot_data.index else None
-        
-        valid_seasons = pd.Series(season_order).apply(get_valid_season).dropna().tolist()
-        pivot_data = pivot_data.reindex(valid_seasons)
-        
+
+
+#############################################
+def get_seasonal_production_patterns(path=None, shared_color_scale=False):
+    """
+    Creates three seasonal production heatmaps for TV, Movie and ONA.
+
+    The charts use:
+    - the same x-axis range, computed from the dataset
+    - the same season order
+    - consistent layout and styling
+    - optional shared color scale
+    """
+
+    details_df = _load(path)
+
+    season_order = ['Winter', 'Spring', 'Summer', 'Fall']
+    selected_formats = ['TV', 'Movie', 'ONA']
+
+    format_config = {
+        'TV': {
+            'label': 'TV Series',
+            'colorscale': [
+                [0.0, '#f0f6fc'],
+                [0.2, '#c9dff0'],
+                [0.4, '#8bbbd9'],
+                [0.6, '#4f91c7'],
+                [0.8, '#2166ac'],
+                [1.0, '#08306b'],
+            ],
+        },
+        'Movie': {
+            'label': 'Movies',
+            'colorscale': [
+                [0.0, '#f0f6fc'],
+                [0.2, '#d9ead3'],
+                [0.4, '#a8ddb5'],
+                [0.6, '#74c476'],
+                [0.8, '#238b45'],
+                [1.0, '#005a32'],
+            ],
+        },
+        'ONA': {
+            'label': 'ONA',
+            'colorscale': [
+                [0.0, '#f0f6fc'],
+                [0.2, '#fee6ce'],
+                [0.4, '#fdae6b'],
+                [0.6, '#f16913'],
+                [0.8, '#d94801'],
+                [1.0, '#8c2d04'],
+            ],
+        },
+    }
+
+    df = details_df.dropna(subset=['year', 'season', 'type']).copy()
+    df = df[df['type'].isin(selected_formats)].copy()
+
+    df['year'] = df['year'].astype(int)
+
+    min_year = int(df['year'].min())
+    max_year = int(df['year'].max())
+    all_years = list(range(min_year, max_year + 1))
+
+    grouped = (
+        df.groupby(['type', 'season', 'year'])
+        .size()
+        .reset_index(name='count')
+    )
+
+    global_zmax = grouped['count'].max() if shared_color_scale else None
+
+    def create_format_heatmap(format_type):
+        config = format_config[format_type]
+
+        format_counts = grouped[grouped['type'] == format_type].copy()
+
+        full_index = pd.MultiIndex.from_product(
+            [season_order, all_years],
+            names=['season', 'year']
+        )
+
+        pivot_data = (
+            format_counts
+            .set_index(['season', 'year'])['count']
+            .reindex(full_index, fill_value=0)
+            .reset_index()
+            .pivot(index='season', columns='year', values='count')
+            .reindex(season_order)
+        )
+
+        zmax = global_zmax if shared_color_scale else pivot_data.values.max()
+
         fig = go.Figure(data=go.Heatmap(
             z=pivot_data.values,
-            x=pivot_data.columns.astype(int),
-            y=pivot_data.index.str.capitalize(),
-            colorscale=color_scale,
-            hovertemplate='<b>%{y}</b><br>Year: %{x}<br>' + format_label + ' Released: %{z:,.0f}<extra></extra>',
-            colorbar=dict(title=f'{format_label}<br>Count', thickness=20, len=0.7),
+            x=pivot_data.columns,
+            y=pivot_data.index,
+            zmin=0,
+            zmax=zmax,
+            colorscale=config['colorscale'],
+            colorbar=dict(
+                title='Count',
+                thickness=18,
+                len=0.70,
+                outlinewidth=0,
+                tickfont=dict(color=FONT),
+            ),
+            hovertemplate=(
+                '<b>%{y}</b><br>'
+                'Year: %{x}<br>'
+                'Titles: %{z:,.0f}'
+                '<extra></extra>'
+            )
         ))
-        
+
         fig.update_layout(
-            paper_bgcolor=PAPER, plot_bgcolor=PAPER,
+            paper_bgcolor=PAPER,
+            plot_bgcolor=BG,
             font=dict(color=FONT, family='Inter, sans-serif', size=11),
-            title=f'<b>{format_label} Seasonal Production Heatmap</b><br><sub>Bright = High Production Season</sub>',
-            xaxis=dict(title='Year', dtick=5),
-            yaxis=dict(title='Season'),
-            width=1400, height=500,
+            title=f'<b>{config["label"]} Seasonal Production</b>',
+            width=1450,
+            height=420,
+            margin=dict(t=70, b=50, l=80, r=80),
+            xaxis=dict(
+                title='Release year',
+                range=[min_year - 0.5, max_year + 0.5],
+                dtick=5,
+                showgrid=False,
+                zeroline=False,
+                color=FONT,
+            ),
+            yaxis=dict(
+                title='Season',
+                categoryorder='array',
+                categoryarray=season_order,
+                showgrid=False,
+                zeroline=False,
+                color=FONT,
+            )
         )
+
         return fig
-    
-    fig_tv = create_format_heatmap('TV', 'TV Series', 'Blues')
-    fig_movie = create_format_heatmap('Movie', 'Movies', 'Greens')
-    fig_ona = create_format_heatmap('ONA', 'ONA (Streaming)', 'Oranges')
-    
-    return fig_tv, fig_movie, fig_ona
 
-
-
-
+    return (
+        create_format_heatmap('TV'),
+        create_format_heatmap('Movie'),
+        create_format_heatmap('ONA')
+    )
