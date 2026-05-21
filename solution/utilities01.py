@@ -361,15 +361,6 @@ def get_seasonal_production_patterns(path=None, shared_color_scale=True):
 
 
 def get_tv_episode_architecture_sankey(path=None):
-    """
-    Creates a normalized Sankey diagram showing how the episode structure
-    of finished TV anime changed by decade.
-
-    Each decade is normalized to 100%, so the chart focuses on production
-    architecture rather than absolute production volume.
-
-    No explicit for-loops or list comprehensions are used.
-    """
 
     df = _load(path)
 
@@ -524,6 +515,148 @@ def get_tv_episode_architecture_sankey(path=None):
         width=1450,
         height=650,
         margin=dict(t=90, b=40, l=40, r=40)
+    )
+
+    return fig
+
+
+SOURCE_GROUP_MAP = {
+    'Manga': 'Manga',
+    'Web manga': 'Manga',
+    '4-koma manga': 'Manga',
+    'Light novel': 'Light novel',
+    'Novel': 'Novel',
+    'Book': 'Novel',
+    'Picture book': 'Novel',
+    'Visual novel': 'Visual novel',
+    'Game': 'Game',
+    'Original': 'Original',
+    'Other': 'Other',
+    'Unknown': 'Unknown'
+}
+
+def get_source_evolution_bubble_matrix(path=None):
+    """
+    Creates a bubble matrix showing how anime source material changed by decade.
+
+    Research question:
+    Where did anime's expanding production pipeline find its stories,
+    and how did that narrative supply change over time?
+
+    No explicit for-loops or list comprehensions are used.
+    """
+
+    df = _load(path)
+
+    source_df = df[['mal_id', 'source', 'decade']].copy()
+
+    source_df = source_df.dropna(subset=['decade'])
+    source_df['decade'] = source_df['decade'].astype(int)
+    source_df['decade_label'] = source_df['decade'].astype(str) + 's'
+
+    source_df['source'] = source_df['source'].fillna('Unknown')
+    source_df['source_group'] = source_df['source'].replace(SOURCE_GROUP_MAP)
+    source_df['source_group'] = source_df['source_group'].fillna('Other')
+
+    bubble_df = (
+        source_df
+        .groupby(['decade', 'decade_label', 'source_group'], observed=False)
+        .agg(title_count=('mal_id', 'count'))
+        .reset_index()
+    )
+
+    decade_totals = (
+        bubble_df
+        .groupby('decade_label')['title_count']
+        .sum()
+        .reset_index(name='decade_total')
+    )
+
+    bubble_df = bubble_df.merge(decade_totals, on='decade_label', how='left')
+    bubble_df['share_in_decade'] = (
+        bubble_df['title_count'] / bubble_df['decade_total'] * 100
+    )
+
+    source_order = (
+        bubble_df
+        .groupby('source_group')['title_count']
+        .sum()
+        .sort_values(ascending=True)
+        .index
+        .tolist()
+    )
+
+    decade_order = (
+        bubble_df[['decade', 'decade_label']]
+        .drop_duplicates()
+        .sort_values('decade')
+        ['decade_label']
+        .tolist()
+    )
+
+    fig = px.scatter(
+        bubble_df,
+        x='decade_label',
+        y='source_group',
+        size='title_count',
+        color='source_group',
+        category_orders={
+            'decade_label': decade_order,
+            'source_group': source_order
+        },
+        size_max=55,
+        labels={
+            'decade_label': 'Release decade',
+            'source_group': 'Source material',
+            'title_count': 'Titles',
+            'share_in_decade': 'Share within decade'
+        },
+        title='<b>The Adaptation Engine</b><br><sub>Evolution of anime source material by decade</sub>',
+        color_discrete_sequence=[
+            '#58a6ff',
+            '#3fb950',
+            '#d2a8ff',
+            '#ffa657',
+            '#f85149',
+            '#79c0ff',
+            '#8b949e',
+            '#a371f7'
+        ],
+        custom_data=['title_count', 'share_in_decade']
+    )
+
+    fig.update_traces(
+        marker=dict(
+            opacity=0.78,
+            line=dict(width=1, color=BG)
+        ),
+        hovertemplate=(
+            '<b>%{y}</b><br>'
+            'Decade: %{x}<br>'
+            'Titles: %{customdata[0]:,}<br>'
+            'Share within decade: %{customdata[1]:.1f}%'
+            '<extra></extra>'
+        )
+    )
+
+    fig.update_layout(
+        paper_bgcolor=PAPER,
+        plot_bgcolor=BG,
+        font=dict(color=FONT, family='Inter, sans-serif', size=11),
+        width=1450,
+        height=700,
+        margin=dict(t=95, b=70, l=150, r=60),
+        showlegend=False,
+        xaxis=dict(
+            title='Release decade',
+            gridcolor=GRID,
+            zeroline=False
+        ),
+        yaxis=dict(
+            title='Source material',
+            gridcolor=GRID,
+            zeroline=False
+        )
     )
 
     return fig
