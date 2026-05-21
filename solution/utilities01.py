@@ -222,17 +222,8 @@ def get_historical_formats_chart(path=None):
 
 
 
-
+# heatmaps of the seasonal production patterns
 def get_seasonal_production_patterns(path=None, shared_color_scale=True):
-    """
-    Creates three seasonal production heatmaps for TV, Movie and ONA.
-
-    The charts use:
-    - the same x-axis range, computed from the dataset
-    - the same season order
-    - consistent layout and styling
-    - shared color scale for direct comparison across formats
-    """
 
     details_df = _load(path)
 
@@ -367,3 +358,172 @@ def get_seasonal_production_patterns(path=None, shared_color_scale=True):
         create_format_heatmap('ONA')
     )
 
+
+
+def get_tv_episode_architecture_sankey(path=None):
+    """
+    Creates a normalized Sankey diagram showing how the episode structure
+    of finished TV anime changed by decade.
+
+    Each decade is normalized to 100%, so the chart focuses on production
+    architecture rather than absolute production volume.
+
+    No explicit for-loops or list comprehensions are used.
+    """
+
+    df = _load(path)
+
+    tv = df[['mal_id', 'title', 'type', 'status', 'episodes', 'year']].copy()
+    tv['episodes'] = pd.to_numeric(tv['episodes'], errors='coerce')
+
+    tv = tv.dropna(subset=['year', 'episodes'])
+    tv['year'] = tv['year'].astype(int)
+
+    tv = tv[
+        (tv['type'] == 'TV') &
+        (tv['episodes'] > 0)
+    ].copy()
+
+    if 'status' in tv.columns:
+        tv = tv[tv['status'] == 'Finished Airing'].copy()
+
+    tv['decade_num'] = (tv['year'] // 10) * 10
+    tv['decade'] = tv['decade_num'].astype(str) + 's'
+
+    episode_labels = [
+        'Short / irregular (1–9)',
+        'One-cour (10–14)',
+        'Extended / two-cour (15–26)',
+        'Long-running (27+)'
+    ]
+
+    tv['episode_class'] = pd.cut(
+        tv['episodes'],
+        bins=[0, 9, 14, 26, np.inf],
+        labels=episode_labels,
+        include_lowest=True
+    )
+
+    flows = (
+        tv.groupby(['decade_num', 'decade', 'episode_class'], observed=False)
+        .size()
+        .reset_index(name='count')
+    )
+
+    flows = flows[flows['count'] > 0].copy()
+    flows['episode_class'] = flows['episode_class'].astype(str)
+
+    decade_totals = (
+        flows.groupby('decade')['count']
+        .sum()
+        .reset_index(name='decade_total')
+    )
+
+    flows = flows.merge(decade_totals, on='decade', how='left')
+    flows['share_in_decade'] = flows['count'] / flows['decade_total'] * 100
+
+    decade_nodes = (
+        flows[['decade_num', 'decade']]
+        .drop_duplicates()
+        .sort_values('decade_num')
+        .rename(columns={'decade': 'label'})
+        [['label']]
+    )
+
+    episode_nodes = pd.DataFrame({'label': episode_labels})
+
+    nodes = (
+        pd.concat([decade_nodes, episode_nodes], ignore_index=True)
+        .drop_duplicates()
+        .reset_index(drop=True)
+    )
+
+    nodes['node_id'] = np.arange(len(nodes))
+
+    source_map = nodes.rename(columns={
+        'label': 'decade',
+        'node_id': 'source'
+    })
+
+    target_map = nodes.rename(columns={
+        'label': 'episode_class',
+        'node_id': 'target'
+    })
+
+    flows = flows.merge(
+        source_map[['decade', 'source']],
+        on='decade',
+        how='left'
+    )
+
+    flows = flows.merge(
+        target_map[['episode_class', 'target']],
+        on='episode_class',
+        how='left'
+    )
+
+    node_color_map = {
+        'Short / irregular (1–9)': '#8b949e',
+        'One-cour (10–14)': '#58a6ff',
+        'Extended / two-cour (15–26)': '#3fb950',
+        'Long-running (27+)': '#d2a8ff'
+    }
+
+    link_color_map = {
+        'Short / irregular (1–9)': 'rgba(139,148,158,0.35)',
+        'One-cour (10–14)': 'rgba(88,166,255,0.45)',
+        'Extended / two-cour (15–26)': 'rgba(63,185,80,0.45)',
+        'Long-running (27+)': 'rgba(210,168,255,0.45)'
+    }
+
+    nodes['color'] = nodes['label'].map(node_color_map).fillna('#30363d')
+    flows['link_color'] = flows['episode_class'].map(link_color_map).fillna(
+        'rgba(139,148,158,0.25)'
+    )
+
+    customdata = np.column_stack((
+        flows['decade'],
+        flows['episode_class'],
+        flows['count'],
+        flows['share_in_decade'].round(1)
+    ))
+
+    fig = go.Figure(data=[go.Sankey(
+        arrangement='snap',
+        node=dict(
+            pad=18,
+            thickness=18,
+            line=dict(color=BG, width=0.7),
+            label=nodes['label'],
+            color=nodes['color'],
+            hovertemplate='<b>%{label}</b><extra></extra>'
+        ),
+        link=dict(
+            source=flows['source'],
+            target=flows['target'],
+            value=flows['share_in_decade'],
+            color=flows['link_color'],
+            customdata=customdata,
+            hovertemplate=(
+                '<b>%{customdata[0]} → %{customdata[1]}</b><br>'
+                'Share within decade: %{customdata[3]}%<br>'
+                'TV titles: %{customdata[2]:,}'
+                '<extra></extra>'
+            )
+        )
+    )])
+
+    fig.update_layout(
+        title=(
+            '<b>From Long Runs to Modular Seasons</b><br>'
+            '<sub>Episode architecture of finished TV anime, normalized by decade</sub>'
+        ),
+        paper_bgcolor=PAPER,
+        plot_bgcolor=BG,
+        font=dict(color=FONT, family='Inter, sans-serif', size=11),
+        width=1450,
+        height=650,
+        margin=dict(t=90, b=40, l=40, r=40)
+    )
+
+    return fig
