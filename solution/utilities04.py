@@ -2,7 +2,7 @@ import pandas as pd
 import numpy as np
 import plotly.express as px
 import plotly.graph_objects as go
-
+from general_ut import load_optimized_csv
 
 def plot_top_anticipated_anime(stats_df, details_df):
     """
