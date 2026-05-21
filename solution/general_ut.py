@@ -16,7 +16,6 @@ def load_optimized_csv(file_path, chunk_size=None):
                 pd.to_datetime, errors='coerce'
             )
         
-        # Ottimizzazione tipi
         for col in df.columns:
             col_type = df[col].dtype
             if col_type == 'object':
@@ -41,5 +40,5 @@ def load_optimized_csv(file_path, chunk_size=None):
         df = optimize_dataframe(pd.read_csv(file_path))
 
     mem_usage = df.memory_usage(deep=True).sum() / 1024**2
-    print(f"✅ {os.path.basename(file_path)} — {len(df):,} righe | {mem_usage:.2f} MB")
+    print(f" {os.path.basename(file_path)} — {len(df):,} righe | {mem_usage:.2f} MB")
     return df
