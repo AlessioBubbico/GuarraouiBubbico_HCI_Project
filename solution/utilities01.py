@@ -220,77 +220,10 @@ def get_historical_formats_chart(path=None):
     )
     
 
-def get_seasonal_rhythm_heatmap(path=None, start_year=1960, anime_type=None):
-    df = _load(path)
-
-    subset = df.dropna(subset=['year', 'season']).copy()
-    subset['year'] = subset['year'].astype(int)
-    subset = subset[subset['year'] >= start_year]
-
-    if anime_type is not None:
-        subset = subset[subset['type'] == anime_type]
-
-    season_order = ['Winter', 'Spring', 'Summer', 'Fall']
-
-    seasonal_counts = (
-        subset.groupby(['season', 'year'])
-        .size()
-        .reset_index(name='count')
-    )
-
-    pivot = (
-        seasonal_counts
-        .pivot(index='season', columns='year', values='count')
-        .fillna(0)
-        .reindex(season_order)
-    )
-
-    title_type = "All formats" if anime_type is None else anime_type
-
-    fig = go.Figure(data=go.Heatmap(
-        z=pivot.values,
-        x=pivot.columns,
-        y=pivot.index,
-        colorscale='Blues',
-        colorbar=dict(title='Titles released'),
-        hovertemplate=(
-            '<b>%{y}</b><br>' +
-            'Year: %{x}<br>' +
-            'Titles released: %{z:,.0f}' +
-            '<extra></extra>'
-        )
-    ))
-
-    fig.update_layout(
-        title=(
-            f'<b>The Seasonalization of Anime Production</b><br>'
-            f'<sub>Release density by season and year — {title_type}</sub>'
-        ),
-        paper_bgcolor=PAPER,
-        plot_bgcolor=PAPER,
-        font=dict(color=FONT, family='Inter, sans-serif', size=11),
-        width=1400,
-        height=520,
-        margin=dict(t=80, b=50, l=80, r=40),
-        xaxis=dict(
-            title='Release year',
-            dtick=5,
-            showgrid=False
-        ),
-        yaxis=dict(
-            title='Broadcast season'
-        )
-    )
-
-    return fig
 
 
 
-
-
-
-#############################################
-def get_seasonal_production_patterns(path=None, shared_color_scale=False):
+def get_seasonal_production_patterns(path=None, shared_color_scale=True):
     """
     Creates three seasonal production heatmaps for TV, Movie and ONA.
 
@@ -298,7 +231,7 @@ def get_seasonal_production_patterns(path=None, shared_color_scale=False):
     - the same x-axis range, computed from the dataset
     - the same season order
     - consistent layout and styling
-    - optional shared color scale
+    - shared color scale for direct comparison across formats
     """
 
     details_df = _load(path)
@@ -357,7 +290,7 @@ def get_seasonal_production_patterns(path=None, shared_color_scale=False):
         .reset_index(name='count')
     )
 
-    global_zmax = grouped['count'].max() if shared_color_scale else None
+    global_zmax = grouped['count'].max()
 
     def create_format_heatmap(format_type):
         config = format_config[format_type]
@@ -378,14 +311,12 @@ def get_seasonal_production_patterns(path=None, shared_color_scale=False):
             .reindex(season_order)
         )
 
-        zmax = global_zmax if shared_color_scale else pivot_data.values.max()
-
         fig = go.Figure(data=go.Heatmap(
             z=pivot_data.values,
             x=pivot_data.columns,
             y=pivot_data.index,
             zmin=0,
-            zmax=zmax,
+            zmax=global_zmax,
             colorscale=config['colorscale'],
             colorbar=dict(
                 title='Count',
@@ -435,3 +366,4 @@ def get_seasonal_production_patterns(path=None, shared_color_scale=False):
         create_format_heatmap('Movie'),
         create_format_heatmap('ONA')
     )
+
