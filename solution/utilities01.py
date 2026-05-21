@@ -221,7 +221,7 @@ def get_historical_formats_chart(path=None):
     
 
 
-
+'''
 # heatmaps of the seasonal production patterns
 def get_seasonal_production_patterns(path=None, shared_color_scale=True):
 
@@ -357,7 +357,129 @@ def get_seasonal_production_patterns(path=None, shared_color_scale=True):
         create_format_heatmap('Movie'),
         create_format_heatmap('ONA')
     )
+'''
 
+def get_catalogue_seasonal_pressure_heatmap(path=None, maturity_threshold=0.10):
+   
+    df = _load(path)
+
+    season_order = ['Winter', 'Spring', 'Summer', 'Fall']
+
+    seasonal_df = df.dropna(subset=['year', 'season']).copy()
+    seasonal_df['year'] = seasonal_df['year'].astype(int)
+
+    annual_counts = (
+        seasonal_df
+        .groupby('year')
+        .size()
+        .reset_index(name='annual_titles')
+    )
+
+    max_annual_titles = annual_counts['annual_titles'].max()
+
+    mature_years = annual_counts[
+        annual_counts['annual_titles'] >= max_annual_titles * maturity_threshold
+    ]
+
+    min_year = int(mature_years['year'].min())
+    max_year = int(seasonal_df['year'].max())
+
+    seasonal_df = seasonal_df[
+        (seasonal_df['year'] >= min_year) &
+        (seasonal_df['year'] <= max_year)
+    ].copy()
+
+    all_years = pd.Index(
+        np.arange(min_year, max_year + 1),
+        name='year'
+    )
+
+    full_index = pd.MultiIndex.from_product(
+        [season_order, all_years],
+        names=['season', 'year']
+    )
+
+    season_counts = (
+        seasonal_df
+        .groupby(['season', 'year'])
+        .size()
+        .rename('count')
+        .reindex(full_index, fill_value=0)
+        .reset_index()
+    )
+
+    pivot_data = (
+        season_counts
+        .pivot(index='season', columns='year', values='count')
+        .reindex(season_order)
+    )
+
+    fig = px.imshow(
+        pivot_data,
+        labels=dict(
+            x='Release year',
+            y='Season',
+            color='Titles released'
+        ),
+        color_continuous_scale=[
+            [0.00, '#fff7bc'],
+            [0.20, '#fee391'],
+            [0.40, '#fec44f'],
+            [0.60, '#fe9929'],
+            [0.80, '#ec7014'],
+            [1.00, '#b10026'],
+        ],
+        text_auto=True,
+        aspect='auto',
+        title=(
+            '<b>The Seasonal Pressure of Anime Production</b><br>'
+            f'<sub>Full catalogue releases by season and year ({min_year}–{max_year})</sub>'
+        )
+    )
+
+    fig.update_traces(
+        hovertemplate=(
+            '<b>%{y}</b><br>'
+            'Year: %{x}<br>'
+            'Titles released: %{z:,}'
+            '<extra></extra>'
+        ),
+        textfont=dict(size=9, color='#24292f')
+    )
+
+    fig.update_layout(
+        paper_bgcolor=PAPER,
+        plot_bgcolor=BG,
+        font=dict(color=FONT, family='Inter, sans-serif', size=11),
+        width=1450,
+        height=620,
+        margin=dict(t=95, b=75, l=90, r=90),
+        coloraxis_colorbar=dict(
+            title='Titles released',
+            thickness=18,
+            len=0.75,
+            outlinewidth=0,
+            tickfont=dict(color=FONT)
+        ),
+        xaxis=dict(
+            title='Release year',
+            dtick=1,
+            tickangle=-90,
+            showgrid=False,
+            zeroline=False,
+            color=FONT
+        ),
+        yaxis=dict(
+            title='Season',
+            categoryorder='array',
+            categoryarray=season_order,
+            showgrid=False,
+            zeroline=False,
+            color=FONT
+        )
+)
+
+    return fig
 
 
 def get_tv_episode_architecture_sankey(path=None):
