@@ -8,7 +8,19 @@ from numpy import trapezoid
 
 
 def plot_fav_type(favs_df):
-  
+    """
+    Create a waffle chart of user favourites by type.
+
+    Parameters
+    ----------
+    favs_df : pandas.DataFrame
+        Favourite records with `fav_type` and `username` columns.
+
+    Returns
+    -------
+    plotly.graph_objects.Figure
+        Plotly chart showing the share of each favourite type.
+    """
 
     COLOR_MAP = {
         "character": "#E63946",
@@ -103,9 +115,21 @@ def plot_fav_type(favs_df):
     
     return fig
 
-# charcater fame
+
 def plot_character_fav(characters_df):
-   
+    """
+    Create a log-rank scatter plot of character favourites.
+
+    Parameters
+    ----------
+    characters_df : pandas.DataFrame
+        Character data with `name` and `favorites` columns.
+
+    Returns
+    -------
+    plotly.graph_objects.Figure
+        Plotly figure highlighting the most favourited characters.
+    """
     plot_df = (
         characters_df[characters_df["favorites"] > 0]
         .sort_values("favorites", ascending=False)
@@ -208,17 +232,25 @@ def plot_character_fav(characters_df):
 
 
 
-# main vs supporting
+
 
 def plot_role_violin(characters_df, character_anime_works_df):
     """
-    Violin plot comparing the favourites distribution of Main vs Supporting characters.
-    Calculates log density in Pandas first to ensure the violin shape renders correctly.
-    """
-    import numpy as np
-    import pandas as pd
-    import plotly.express as px
+    Compare favourite distributions for main and supporting characters.
 
+    Parameters
+    ----------
+    characters_df : pandas.DataFrame
+        Character data with `character_mal_id` and `favorites`.
+    character_anime_works_df : pandas.DataFrame
+        Character-role links with `character_mal_id` and `role`.
+
+    Returns
+    -------
+    plotly.graph_objects.Figure
+        Plotly violin plot on a log favourite scale.
+    """
+    
     has_main = (
         character_anime_works_df
         .assign(is_main=lambda d: d["role"] == "Main")
@@ -266,7 +298,21 @@ def plot_role_violin(characters_df, character_anime_works_df):
 
 
 def plot_pure_supporting_bar(characters_df, character_anime_works_df):
+    """
+    Show the most favourited characters with only supporting roles.
 
+    Parameters
+    ----------
+    characters_df : pandas.DataFrame
+        Character data with `character_mal_id`, `name`, and `favorites`.
+    character_anime_works_df : pandas.DataFrame
+        Character-role links with `character_mal_id` and `role`.
+
+    Returns
+    -------
+    plotly.graph_objects.Figure
+        Horizontal Plotly bar chart of supporting-only characters.
+    """
     is_pure_supp = (
         character_anime_works_df
         .assign(is_supp=lambda d: d["role"] == "Supporting")
@@ -306,10 +352,24 @@ def plot_pure_supporting_bar(characters_df, character_anime_works_df):
 
 
 
-# nicknames
+
 def plot_nicknames(character_nicknames_df, characters_df):
+    """
+    Compare character popularity across nickname-count groups.
 
+    Parameters
+    ----------
+    character_nicknames_df : pandas.DataFrame
+        Nickname records with `character_mal_id` and `nickname`.
+    characters_df : pandas.DataFrame
+        Character data with `character_mal_id`, `name`, and `favorites`.
 
+    Returns
+    -------
+    plotly.graph_objects.Figure
+        Plotly box plot of favourites by nickname count.
+    """
+   
     # 1. Count nicknames per character
     nick_counts = (
         character_nicknames_df
@@ -390,7 +450,23 @@ def plot_nicknames(character_nicknames_df, characters_df):
 
 
 def plot_character_anime_bridge(character_anime_works_df, characters_df, anime_details_df):
-    
+    """
+    Relate total character favourites to anime scores.
+
+    Parameters
+    ----------
+    character_anime_works_df : pandas.DataFrame
+        Links between characters and anime.
+    characters_df : pandas.DataFrame
+        Character data with `character_mal_id` and `favorites`.
+    anime_details_df : pandas.DataFrame
+        Anime data with `mal_id`, `title`, `score`, and `members`.
+
+    Returns
+    -------
+    plotly.graph_objects.Figure
+        Plotly trend chart connecting cast popularity and anime score.
+    """    
     char_per_anime = (
         character_anime_works_df
         .merge(characters_df[["character_mal_id", "favorites"]], on="character_mal_id", how="inner")
