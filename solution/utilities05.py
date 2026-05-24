@@ -309,15 +309,10 @@ def plot_pure_supporting_bar(characters_df, character_anime_works_df):
     return fig
 
 
+
+# nicknames
 def plot_nicknames(character_nicknames_df, characters_df):
-    """
-    Draws a Box Plot showing the multiplier effect of nicknames on favourites.
-    Groups nicknames into 5 discrete categories to create a clear 'staircase' effect.
-    Strictly avoids loops and list comprehensions.
-    """
-    import numpy as np
-    import pandas as pd
-    import plotly.express as px
+
 
     # 1. Count nicknames per character
     nick_counts = (
@@ -327,7 +322,7 @@ def plot_nicknames(character_nicknames_df, characters_df):
         .agg(n_nicks=("nickname", "count"))
     )
 
-    # 2. Merge, filter, and create discrete categories
+    # 2. Merge, filter and create discrete categories
     plot_df = (
         characters_df
         .merge(nick_counts, on="character_mal_id", how="inner")
@@ -353,14 +348,13 @@ def plot_nicknames(character_nicknames_df, characters_df):
         y="Log_Favourites",
         color="Category",
         color_discrete_sequence=["#457B9D", "#2A9D8F", "#E9C46A", "#F4A261", "#E63946"],
-        points="outliers", # Shows only the extreme dots (the icons) to keep it clean
+        points="outliers", 
         hover_data={"favorites": True, "name": True, "Category": False, "Log_Favourites": False},
         title="<b>Nicknames as cultural penetration</b>",
         template="plotly_dark",
         labels={"Category": "Number of Community Nicknames"}
     )
-    
-    # 4. Add annotations for the top 5 absolute icons (vectorized, no loops)
+
     top_icons = plot_df.sort_values("favorites", ascending=False).head(5).reset_index(drop=True)
     
     offsets = pd.DataFrame({
@@ -396,4 +390,117 @@ def plot_nicknames(character_nicknames_df, characters_df):
         margin=dict(l=70, r=50, t=110, b=70)
     )
 
+    return fig
+
+
+def plot_character_anime_bridge(character_anime_works_df, characters_df, anime_details_df):
+    """
+    Draws a Continuous Interquartile Trend Band correlating Anime Score with Cast Favourites.
+    Outlier details appear exclusively on mouse hover.
+    """
+    import numpy as np
+    import pandas as pd
+    import plotly.graph_objects as go
+
+    # 1. Aggregate total character favorites per anime
+    char_per_anime = (
+        character_anime_works_df
+        .merge(characters_df[["character_mal_id", "favorites"]], on="character_mal_id", how="inner")
+        .groupby("anime_mal_id", as_index=False)
+        .agg(total_char_favs=("favorites", "sum"))
+    )
+
+    details = anime_details_df.copy()
+    details["score"] = pd.to_numeric(details["score"], errors="coerce")
+    details["members"] = pd.to_numeric(details["members"], errors="coerce")
+
+    # 2. Merge and clean
+    plot_df = (
+        char_per_anime
+        .merge(
+            details[["mal_id", "title", "score", "members"]],
+            left_on="anime_mal_id", right_on="mal_id", how="inner"
+        )
+        .dropna(subset=["score", "members"])
+        .query("members >= 20000 and total_char_favs > 10") 
+        .assign(log_favs = lambda d: np.log10(d["total_char_favs"]))
+    )
+
+    # 3. Create Continuous Trend Bins
+    bins = np.linspace(plot_df["log_favs"].min(), plot_df["log_favs"].max(), 15)
+    plot_df["bin"] = pd.cut(plot_df["log_favs"], bins=bins)
+
+    def q25(x): return x.quantile(0.25)
+    def q75(x): return x.quantile(0.75)
+
+    trend_df = (
+        plot_df.groupby("bin", observed=True)
+        .agg(
+            score_median=("score", "median"),
+            score_q25=("score", q25),
+            score_q75=("score", q75),
+            x_center=("log_favs", "median")
+        )
+        .dropna()
+        .reset_index(drop=True)
+    )
+
+    # 4. Extract Top 5 absolute elite shows for hover points
+    top5 = plot_df.sort_values("total_char_favs", ascending=False).head(5).reset_index(drop=True)
+
+    # 5. Build the Figure
+    fig = go.Figure()
+
+    # Trace 1: The upper ceiling (invisible line)
+    fig.add_trace(go.Scatter(
+        x=trend_df["x_center"], y=trend_df["score_q75"],
+        mode="lines", line=dict(width=0), showlegend=False, hoverinfo="skip"
+    ))
+    
+    # Trace 2: The lower floor (Fills the gap to create the shaded band)
+    fig.add_trace(go.Scatter(
+        x=trend_df["x_center"], y=trend_df["score_q25"],
+        mode="lines", line=dict(width=0),
+        fill="tonexty", fillcolor="rgba(230,57,70,0.18)", 
+        showlegend=False, hoverinfo="skip"
+    ))
+    
+    # Trace 3: The solid Median line in the center
+    fig.add_trace(go.Scatter(
+        x=trend_df["x_center"], y=trend_df["score_median"],
+        mode="lines+markers", line=dict(color="#E63946", width=3),
+        marker=dict(size=8, color="#E63946"),
+        name="Median Score Trend",
+        hovertemplate="Median Score: %{y:.2f}<extra></extra>"
+    ))
+
+    # Trace 4: The 5 Elite Outliers (Clean dots, info strictly on hover)
+    fig.add_trace(go.Scatter(
+        x=top5["log_favs"], y=top5["score"],
+        mode="markers",
+        marker=dict(size=8, color="#F4A261", line=dict(width=1, color="white")),
+        customdata=top5[["title", "total_char_favs"]].values,
+        hovertemplate="<b>%{customdata[0]}</b><br>Score: %{y:.2f}<br>Char Favs: %{customdata[1]:,.0f}<extra></extra>",
+        showlegend=False
+    ))
+
+    fig.update_layout(
+        template="plotly_dark",
+        title=dict(
+            text="<b>Does a loved cast make a better Anime?</b><br>",
+            x=0.5
+        ),
+        xaxis=dict(
+            title="Total character favourites",
+            tickvals=[1, 2, 3, 4, 5, 6],
+            ticktext=["10", "100", "1K", "10K", "100K", "1M"],
+            showgrid=True, gridcolor="rgba(255,255,255,0.07)"
+        ),
+        yaxis=dict(
+            title="Anime Score",
+            showgrid=True, gridcolor="rgba(255,255,255,0.07)"
+        ),
+        height=550,
+        margin=dict(l=70, r=50, t=120, b=70)
+    )           
     return fig
