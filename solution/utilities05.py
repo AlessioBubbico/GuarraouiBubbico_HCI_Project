@@ -8,7 +8,14 @@ from numpy import trapezoid
 
 
 def plot_fav_type(favs_df):
-    
+    """
+    Draws a perfect 10x10 Waffle Chart matrix representing user favourite proportions.
+    Aspect ratio is strictly locked to prevent stretching distortion.
+    """
+    import pandas as pd
+    import numpy as np
+    import plotly.graph_objects as go
+
     COLOR_MAP = {
         "character": "#E63946",
         "anime"    : "#58a6ff",
@@ -16,21 +23,29 @@ def plot_fav_type(favs_df):
         "company"  : "#ffa657",
     }
 
+    # 1. Aggregate and format text
     fav_agg = (
         favs_df
         .groupby("fav_type", as_index=False)
         .agg(count=("username", "count"))
-        .assign(
-            label     = lambda d: d["fav_type"].str.capitalize(),
-            color     = lambda d: d["fav_type"].map(COLOR_MAP).fillna("#6e7681"),
-            pct       = lambda d: (d["count"] / d["count"].sum() * 100).round(1),
-            cells     = lambda d: (d["count"] / d["count"].sum() * 100).round(0).astype(int),
-            legend_y  = lambda d: 8.8 - d.reset_index(drop=True).index * 2.8,
-            count_fmt = lambda d: d["count"].apply(lambda v: f"{v:,}"),
-        )
         .sort_values("count", ascending=False)
         .reset_index(drop=True)
     )
+    
+    fav_agg["label"] = fav_agg["fav_type"].str.capitalize()
+    fav_agg["color"] = fav_agg["fav_type"].map(COLOR_MAP).fillna("#6e7681")
+    fav_agg["pct"] = (fav_agg["count"] / fav_agg["count"].sum() * 100).round(1)
+    fav_agg["count_fmt"] = fav_agg["count"].apply(lambda v: f"{v:,}")
+    
+    # 2. Strict 100-cell allocation (Prevents array length crashes)
+    fav_agg["cells"] = np.round(fav_agg["count"] / fav_agg["count"].sum() * 100).astype(int)
+    
+    # Mathematical safety net: If rounding makes it 99 or 101, fix it by adjusting the largest category
+    diff = 100 - fav_agg["cells"].sum()
+    if diff != 0:
+        fav_agg.loc[0, "cells"] += diff 
+
+    # 3. Create the legend text
     fav_agg["legend_text"] = (
         "<span style='color:" + fav_agg["color"] + "; font-size:18px'>■</span>  "
         + "<b>" + fav_agg["label"] + "</b><br>"
@@ -38,15 +53,9 @@ def plot_fav_type(favs_df):
         + fav_agg["count_fmt"] + "  (" + fav_agg["pct"].astype(str) + "%)</span>"
     )
 
-    total = int(fav_agg["count"].sum())
-
+    # 4. Build the 10x10 Grid sequence
+    type_seq = fav_agg.loc[fav_agg.index.repeat(fav_agg["cells"])].reset_index(drop=True)
     
-    type_seq = (
-        fav_agg
-        .loc[fav_agg.index.repeat(fav_agg["cells"])]
-        .reset_index(drop=True)
-        .iloc[:100]
-    )
     grid = pd.DataFrame({
         "gx"   : np.arange(100) % 10,
         "gy"   : np.arange(100) // 10,
@@ -54,11 +63,7 @@ def plot_fav_type(favs_df):
         "label": type_seq["label"].values,
     })
 
-    
-    chars_per_u = favs_df[favs_df["fav_type"] == "character"].groupby("username")["id"].count()
-    pct_maxed   = round((chars_per_u == 10).mean() * 100, 1)
-
-   
+    # 5. Programmatic legend annotations
     legend_annotations = fav_agg.assign(
         legend_y = 8.8 - fav_agg.index * 2.8
     ).apply(
@@ -70,38 +75,40 @@ def plot_fav_type(favs_df):
         axis=1,
     ).tolist()
 
-    insight = dict(
-        x=4.5, y=-1.5,
-        showarrow=False,
-        font=dict(size=11, color="rgba(255,255,255,0.65)"),
-        align="center", xref="x", yref="y",
-    )
-
+    # 6. Build the Figure
     fig = go.Figure()
     fig.add_trace(go.Scatter(
         x=grid["gx"], y=grid["gy"],
         mode="markers",
         marker=dict(
-            symbol="square", size=36,
-            color=grid["color"].tolist(),
-            line=dict(width=2.5, color="#0d0d0d"),
+            symbol="square", 
+            size=28, # Perfectly sized to allow a clean black gap between squares
+            color=grid["color"],
+            line=dict(width=3, color="#111111"), # Dark border creates the grid 'waffle' effect
         ),
         text=grid["label"],
-        hovertemplate="%{text}<extra></extra>",
+        hovertemplate="<b>%{text}</b><extra></extra>",
         showlegend=False,
     ))
     
     fig.update_layout(
         template="plotly_dark",
         annotations=legend_annotations,
-        xaxis=dict(visible=False, range=[-0.7, 17]),
-        yaxis=dict(visible=False, range=[-2.5, 10.5]),
-        height=400,
+        xaxis=dict(
+            visible=False, 
+            range=[-0.7, 18]
+        ),
+        yaxis=dict(
+            visible=False, 
+            range=[-1, 10],
+            scaleanchor="x", # THIS IS THE MAGIC FIX: Locks aspect ratio to 1:1
+            scaleratio=1
+        ),
+        height=450,
         margin=dict(l=20, r=20, t=20, b=20),
     )
+    
     return fig
-   
-
 
 # charcater fame
 def plot_character_fav(characters_df):
