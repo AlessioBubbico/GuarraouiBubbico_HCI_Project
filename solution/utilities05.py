@@ -208,3 +208,102 @@ def plot_character_fav(characters_df):
     )
 
     return fig
+
+
+
+
+# main vs supporting
+
+def plot_role_violin(characters_df, character_anime_works_df):
+    """
+    Violin plot comparing the favourites distribution of Main vs Supporting characters.
+    Calculates log density in Pandas first to ensure the violin shape renders correctly.
+    """
+    import numpy as np
+    import pandas as pd
+    import plotly.express as px
+
+    has_main = (
+        character_anime_works_df
+        .assign(is_main=lambda d: d["role"] == "Main")
+        .groupby("character_mal_id")["is_main"]
+        .any()
+        .reset_index()
+        .assign(primary_role=lambda d: d["is_main"].map({True: "Main", False: "Supporting"}))
+        .drop(columns="is_main")
+    )
+
+    plot_df = (
+        characters_df
+        .merge(has_main, on="character_mal_id", how="left")
+        .assign(primary_role=lambda d: d["primary_role"].fillna("Supporting"))
+        .query("favorites > 0")
+        .assign(Log_Favourites=lambda d: np.log10(d["favorites"]))
+        .rename(columns={"primary_role": "Role"})
+    )
+
+    fig = px.violin(
+        plot_df,
+        x="Role",
+        y="Log_Favourites",
+        color="Role",
+        color_discrete_map={"Main": "#58a6ff", "Supporting": "#E63946"},
+        box=True,
+        points=False,
+        hover_data={"favorites": True, "Log_Favourites": False, "Role": False},
+        labels={"Log_Favourites": "Favourites (log scale)", "Role": ""},
+        template="plotly_dark",
+    )
+    
+    fig.update_layout(
+        showlegend=False,
+        height=520,
+        margin=dict(l=60, r=40, t=110, b=60),
+        yaxis=dict(
+            tickmode="array",
+            tickvals=[0, 1, 2, 3, 4, 5],
+            ticktext=["1", "10", "100", "1K", "10K", "100K"]
+        )
+    )
+    
+    return fig
+
+
+def plot_pure_supporting_bar(characters_df, character_anime_works_df):
+
+    is_pure_supp = (
+        character_anime_works_df
+        .assign(is_supp=lambda d: d["role"] == "Supporting")
+        .groupby("character_mal_id")["is_supp"]
+        .all()
+        .reset_index()
+        .query("is_supp == True")["character_mal_id"]
+    )
+
+    top_df = (
+        characters_df[characters_df["character_mal_id"].isin(is_pure_supp)]
+        .query("favorites > 0")
+        .sort_values("favorites", ascending=True)
+        .tail(12)
+        .reset_index(drop=True)
+    )
+
+    fig = px.bar(
+        top_df,
+        x="favorites",
+        y="name",
+        orientation="h",
+        color="favorites",
+        color_continuous_scale="Reds",
+        text="favorites",
+        title="<b> Top Supporting-Only Characters</b><br>",
+        labels={"favorites": "Favourites", "name": ""},
+        template="plotly_dark",
+    )
+    fig.update_traces(texttemplate="%{text:,}", textposition="outside")
+    fig.update_layout(
+        coloraxis_showscale=False,
+        height=480,
+        margin=dict(l=160, r=80, t=100, b=50),
+    )
+    return fig
