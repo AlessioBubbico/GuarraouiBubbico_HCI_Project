@@ -6,7 +6,7 @@ import plotly.graph_objects as go
 from numpy import trapezoid
 
 
-# What fans choose to love
+
 def plot_fav_type(favs_df):
     
     COLOR_MAP = {
@@ -90,8 +90,7 @@ def plot_fav_type(favs_df):
         hovertemplate="%{text}<extra></extra>",
         showlegend=False,
     ))
-    # Replace the fig.update_layout block at the end of the plot_fav_type_waffle function in utilities05.py with this:
-
+    
     fig.update_layout(
         template="plotly_dark",
         annotations=legend_annotations,
@@ -121,14 +120,12 @@ def plot_character_fav(characters_df):
     n_zero = int((characters_df["favorites"] == 0).sum())
     n_total = len(characters_df)
 
-    # Downsample the very long tail slightly so the browser doesn't freeze, 
-    # but keep the top 1000 characters exact.
+   
     top_df = plot_df.iloc[:1000]
     tail_df = plot_df.iloc[1000:].sample(n=min(6000, len(plot_df)-1000), random_state=42)
     viz_df = pd.concat([top_df, tail_df])
 
-    # Build annotations using .apply() to avoid for-loops and list comprehensions
-    # Redesigned offsets: A wide vertical stack to completely eliminate overlap
+    
     offsets = pd.DataFrame({
         "ax": [100, 140, 170, 140, 100],  # Pushes text far to the right in an arc
         "ay": [-90, -45,   0,  45,  90]   # Stacks text vertically with strict 45px gaps
@@ -161,7 +158,6 @@ def plot_character_fav(characters_df):
         align="left",
     )
     
-    # Add the text box to the annotation list
     ann_list.append(insight_annotation)
 
     fig = go.Figure()
@@ -394,15 +390,7 @@ def plot_nicknames(character_nicknames_df, characters_df):
 
 
 def plot_character_anime_bridge(character_anime_works_df, characters_df, anime_details_df):
-    """
-    Draws a Continuous Interquartile Trend Band correlating Anime Score with Cast Favourites.
-    Outlier details appear exclusively on mouse hover.
-    """
-    import numpy as np
-    import pandas as pd
-    import plotly.graph_objects as go
-
-    # 1. Aggregate total character favorites per anime
+    
     char_per_anime = (
         character_anime_works_df
         .merge(characters_df[["character_mal_id", "favorites"]], on="character_mal_id", how="inner")
@@ -414,7 +402,7 @@ def plot_character_anime_bridge(character_anime_works_df, characters_df, anime_d
     details["score"] = pd.to_numeric(details["score"], errors="coerce")
     details["members"] = pd.to_numeric(details["members"], errors="coerce")
 
-    # 2. Merge and clean
+  
     plot_df = (
         char_per_anime
         .merge(
@@ -426,7 +414,7 @@ def plot_character_anime_bridge(character_anime_works_df, characters_df, anime_d
         .assign(log_favs = lambda d: np.log10(d["total_char_favs"]))
     )
 
-    # 3. Create Continuous Trend Bins
+    # Create Continuous Trend Bins
     bins = np.linspace(plot_df["log_favs"].min(), plot_df["log_favs"].max(), 15)
     plot_df["bin"] = pd.cut(plot_df["log_favs"], bins=bins)
 
@@ -445,13 +433,13 @@ def plot_character_anime_bridge(character_anime_works_df, characters_df, anime_d
         .reset_index(drop=True)
     )
 
-    # 4. Extract Top 5 absolute elite shows for hover points
+    
     top5 = plot_df.sort_values("total_char_favs", ascending=False).head(5).reset_index(drop=True)
 
-    # 5. Build the Figure
+   
     fig = go.Figure()
 
-    # Trace 1: The upper ceiling (invisible line)
+  
     fig.add_trace(go.Scatter(
         x=trend_df["x_center"], y=trend_df["score_q75"],
         mode="lines", line=dict(width=0), showlegend=False, hoverinfo="skip"
@@ -465,7 +453,7 @@ def plot_character_anime_bridge(character_anime_works_df, characters_df, anime_d
         showlegend=False, hoverinfo="skip"
     ))
     
-    # Trace 3: The solid Median line in the center
+   
     fig.add_trace(go.Scatter(
         x=trend_df["x_center"], y=trend_df["score_median"],
         mode="lines+markers", line=dict(color="#E63946", width=3),
@@ -474,7 +462,7 @@ def plot_character_anime_bridge(character_anime_works_df, characters_df, anime_d
         hovertemplate="Median Score: %{y:.2f}<extra></extra>"
     ))
 
-    # Trace 4: The 5 Elite Outliers (Clean dots, info strictly on hover)
+   
     fig.add_trace(go.Scatter(
         x=top5["log_favs"], y=top5["score"],
         mode="markers",
