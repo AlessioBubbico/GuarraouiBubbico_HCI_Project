@@ -3,8 +3,8 @@ import pandas as pd
 
 def get_ratings_chunks(file_path, chunk_size=1_000_000):
     """
-    Generatore che legge il file dei ratings a blocchi.
-    Accetta sia stringhe che oggetti pathlib.Path.
+    Generator that reads the ratings file in chunks.
+    Accepts either a string path or a pathlib.Path object.
     """
     dtype_opt = {
         'anime_id': 'int32',
@@ -21,8 +21,8 @@ def get_ratings_chunks(file_path, chunk_size=1_000_000):
 
 def calculate_chunk_stats(chunk):
     """
-    Riceve un DataFrame (chunk), filtra i voti validi,
-    raggruppa per anime_id e restituisce somma e conteggio.
+    Receive a DataFrame chunk, filter valid votes,
+    group by `anime_id` and return sum and count of scores.
     """
     valid_votes = chunk[(chunk['score'] >= 0) & (chunk['num_watched_episodes'] > 0)]
     return valid_votes.groupby('anime_id')['score'].agg(['sum', 'count'])
@@ -146,7 +146,7 @@ def clean_text_lists(df, columns_list):
 
 def optimize_anime_dtypes(df):
     """
-    Optimizes data types in anime dataframe (VETTORIZZATO).
+    Optimize data types in the anime dataframe (vectorized).
     """
     cat_cols = pd.Index(['type', 'status', 'source', 'rating', 'season',
                          'genres', 'studios', 'themes', 'demographics',
@@ -183,8 +183,8 @@ def analyze_missing_data(df):
 
 def get_primary_genre(genre_str):
     """
-    Estrae il genere principale da una stringa.
-    Uso consigliato: df['primary_genre'] = df['genres'].apply(get_primary_genre)
+    Extract the primary genre from a genre string.
+    Usage example: df['primary_genre'] = df['genres'].apply(get_primary_genre)
     """
     if pd.isna(genre_str) or genre_str == '[]':
         return 'Unknown'
