@@ -8,13 +8,7 @@ from numpy import trapezoid
 
 
 def plot_fav_type(favs_df):
-    """
-    Draws a perfect 10x10 Waffle Chart matrix representing user favourite proportions.
-    Aspect ratio is strictly locked to prevent stretching distortion.
-    """
-    import pandas as pd
-    import numpy as np
-    import plotly.graph_objects as go
+  
 
     COLOR_MAP = {
         "character": "#E63946",
@@ -23,7 +17,6 @@ def plot_fav_type(favs_df):
         "company"  : "#ffa657",
     }
 
-    # 1. Aggregate and format text
     fav_agg = (
         favs_df
         .groupby("fav_type", as_index=False)
@@ -37,15 +30,15 @@ def plot_fav_type(favs_df):
     fav_agg["pct"] = (fav_agg["count"] / fav_agg["count"].sum() * 100).round(1)
     fav_agg["count_fmt"] = fav_agg["count"].apply(lambda v: f"{v:,}")
     
-    # 2. Strict 100-cell allocation (Prevents array length crashes)
+    
     fav_agg["cells"] = np.round(fav_agg["count"] / fav_agg["count"].sum() * 100).astype(int)
     
-    # Mathematical safety net: If rounding makes it 99 or 101, fix it by adjusting the largest category
+    
     diff = 100 - fav_agg["cells"].sum()
     if diff != 0:
         fav_agg.loc[0, "cells"] += diff 
 
-    # 3. Create the legend text
+    
     fav_agg["legend_text"] = (
         "<span style='color:" + fav_agg["color"] + "; font-size:18px'>■</span>  "
         + "<b>" + fav_agg["label"] + "</b><br>"
@@ -63,7 +56,7 @@ def plot_fav_type(favs_df):
         "label": type_seq["label"].values,
     })
 
-    # 5. Programmatic legend annotations
+   
     legend_annotations = fav_agg.assign(
         legend_y = 8.8 - fav_agg.index * 2.8
     ).apply(
@@ -75,16 +68,16 @@ def plot_fav_type(favs_df):
         axis=1,
     ).tolist()
 
-    # 6. Build the Figure
+   
     fig = go.Figure()
     fig.add_trace(go.Scatter(
         x=grid["gx"], y=grid["gy"],
         mode="markers",
         marker=dict(
             symbol="square", 
-            size=28, # Perfectly sized to allow a clean black gap between squares
+            size=28, 
             color=grid["color"],
-            line=dict(width=3, color="#111111"), # Dark border creates the grid 'waffle' effect
+            line=dict(width=3, color="#111111"), 
         ),
         text=grid["label"],
         hovertemplate="<b>%{text}</b><extra></extra>",
@@ -101,7 +94,7 @@ def plot_fav_type(favs_df):
         yaxis=dict(
             visible=False, 
             range=[-1, 10],
-            scaleanchor="x", # THIS IS THE MAGIC FIX: Locks aspect ratio to 1:1
+            scaleanchor="x", 
             scaleratio=1
         ),
         height=450,
