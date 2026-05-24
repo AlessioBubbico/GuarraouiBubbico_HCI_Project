@@ -307,3 +307,93 @@ def plot_pure_supporting_bar(characters_df, character_anime_works_df):
         margin=dict(l=160, r=80, t=100, b=50),
     )
     return fig
+
+
+def plot_nicknames(character_nicknames_df, characters_df):
+    """
+    Draws a Box Plot showing the multiplier effect of nicknames on favourites.
+    Groups nicknames into 5 discrete categories to create a clear 'staircase' effect.
+    Strictly avoids loops and list comprehensions.
+    """
+    import numpy as np
+    import pandas as pd
+    import plotly.express as px
+
+    # 1. Count nicknames per character
+    nick_counts = (
+        character_nicknames_df
+        .dropna(subset=["nickname"])
+        .groupby("character_mal_id", as_index=False)
+        .agg(n_nicks=("nickname", "count"))
+    )
+
+    # 2. Merge, filter, and create discrete categories
+    plot_df = (
+        characters_df
+        .merge(nick_counts, on="character_mal_id", how="inner")
+        .query("favorites > 0")
+        .assign(
+            Log_Favourites=lambda d: np.log10(d["favorites"]),
+            n_nicks_capped=lambda d: d["n_nicks"].clip(upper=5),
+            Category=lambda d: d["n_nicks_capped"].map({
+                1: "1 Nickname",
+                2: "2 Nicknames",
+                3: "3 Nicknames",
+                4: "4 Nicknames",
+                5: "5+ Nicknames"
+            })
+        )
+        .sort_values("n_nicks_capped")
+    )
+
+    # 3. Create the Box Plot
+    fig = px.box(
+        plot_df,
+        x="Category",
+        y="Log_Favourites",
+        color="Category",
+        color_discrete_sequence=["#457B9D", "#2A9D8F", "#E9C46A", "#F4A261", "#E63946"],
+        points="outliers", # Shows only the extreme dots (the icons) to keep it clean
+        hover_data={"favorites": True, "name": True, "Category": False, "Log_Favourites": False},
+        title="<b>Nicknames as cultural penetration</b>",
+        template="plotly_dark",
+        labels={"Category": "Number of Community Nicknames"}
+    )
+    
+    # 4. Add annotations for the top 5 absolute icons (vectorized, no loops)
+    top_icons = plot_df.sort_values("favorites", ascending=False).head(5).reset_index(drop=True)
+    
+    offsets = pd.DataFrame({
+        "ax": [-60,  60, -60,  70, -70],
+        "ay": [  0, -20, -30,  20,  30]
+    })
+    
+    ann_list = pd.concat([top_icons, offsets], axis=1).apply(
+        lambda r: dict(
+            x=r["Category"], y=r["Log_Favourites"],
+            text=f"<b>{r['name']}</b>",
+            showarrow=True, arrowhead=2, arrowwidth=1.5,
+            arrowcolor="rgba(255,255,255,0.45)",
+            ax=r["ax"], ay=r["ay"],
+            font=dict(size=10, color="white"),
+            bgcolor="rgba(0,0,0,0.75)",
+            bordercolor="rgba(255,255,255,0.15)",
+            borderwidth=1
+        ),
+        axis=1
+    ).tolist()
+
+    fig.update_layout(
+        showlegend=False,
+        yaxis_title="Total Favourites (log scale)",
+        yaxis=dict(
+            tickmode="array",
+            tickvals=[0, 1, 2, 3, 4, 5],
+            ticktext=["1", "10", "100", "1K", "10K", "100K"]
+        ),
+        annotations=ann_list,
+        height=580,
+        margin=dict(l=70, r=50, t=110, b=70)
+    )
+
+    return fig
