@@ -41,6 +41,15 @@ TYPE_GROUP_MAP = {
 
 
 def _load(path=None):
+    """Load the optimized details dataset and add time-based columns.
+    
+    Args:
+        path: Optional path to the optimized details CSV.
+    
+    Returns:
+        A pandas DataFrame with year, decade, month, and season columns.
+    """
+
     if path is None:
         path = Path(__file__).resolve().parent.parent / 'data' / 'optimized' / 'details_optimized.csv'
 
@@ -63,6 +72,14 @@ def _load(path=None):
 
 # Graph of the prologue
 def get_dataset_overview_chart(path=None):
+    """Build the prologue overview chart for the anime catalogue.
+    
+    Args:
+        path: Optional path to the optimized details CSV.
+    
+    Returns:
+        A Plotly Figure with titles by decade and format composition.
+    """
     df = _load(path)
 
     min_year = int(df['year'].min())
@@ -141,6 +158,15 @@ def get_dataset_overview_chart(path=None):
 
 # Graph of the historical history of anime 
 def get_historical_formats_chart(path=None):
+
+    """Create a line chart of annual anime production by format.
+    
+    Args:
+        path: Optional path to the optimized details CSV.
+    
+    Returns:
+        A Plotly Figure showing format trends over time.
+    """
 
     df = _load(path)
     
@@ -222,6 +248,15 @@ def get_historical_formats_chart(path=None):
 
 def get_catalogue_seasonal_pressure_heatmap(path=None, maturity_threshold=0.10):
    
+    """Create a heatmap of anime releases by season and year.
+    
+    Args:
+        path: Optional path to the optimized details CSV.
+        maturity_threshold: Share of peak yearly output used to choose the first mature year.
+    
+    Returns:
+        A Plotly Figure showing seasonal release pressure.
+    """
     df = _load(path)
 
     season_order = ['Winter', 'Spring', 'Summer', 'Fall']
@@ -344,6 +379,14 @@ def get_catalogue_seasonal_pressure_heatmap(path=None, maturity_threshold=0.10):
 
 
 def get_tv_episode_architecture_sankey(path=None):
+    """Create a Sankey chart of TV anime episode structures by decade.
+    
+    Args:
+        path: Optional path to the optimized details CSV.
+    
+    Returns:
+        A Plotly Figure showing episode-length shares within each decade.
+    """
 
     df = _load(path)
 
@@ -519,14 +562,13 @@ SOURCE_GROUP_MAP = {
 }
 
 def get_source_evolution_bubble_matrix(path=None):
-    """
-    Creates a bubble matrix showing how anime source material changed by decade.
-
-    Research question:
-    Where did anime's expanding production pipeline find its stories,
-    and how did that narrative supply change over time?
-
-    No explicit for-loops or list comprehensions are used.
+    """Create a bubble matrix of anime source material by decade.
+    
+    Args:
+        path: Optional path to the optimized details CSV.
+    
+    Returns:
+        A Plotly Figure showing source-material counts and decade shares.
     """
 
     df = _load(path)
