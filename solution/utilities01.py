@@ -70,7 +70,7 @@ def _load(path=None):
 
 
 
-# Graph of the prologue
+
 def get_dataset_overview_chart(path=None):
     """Build the prologue overview chart for the anime catalogue.
     
@@ -156,7 +156,7 @@ def get_dataset_overview_chart(path=None):
     return fig
 
 
-# Graph of the historical history of anime 
+
 def get_historical_formats_chart(path=None):
 
     """Create a line chart of annual anime production by format.
