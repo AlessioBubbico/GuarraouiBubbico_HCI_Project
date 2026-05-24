@@ -90,18 +90,19 @@ def plot_fav_type_waffle(favs_df):
         hovertemplate="%{text}<extra></extra>",
         showlegend=False,
     ))
+    # Replace the fig.update_layout block at the end of the plot_fav_type_waffle function in utilities05.py with this:
+
     fig.update_layout(
         template="plotly_dark",
-        title=dict(
-        
-        ),
-        annotations=legend_annotations + [insight],
+        annotations=legend_annotations,
         xaxis=dict(visible=False, range=[-0.7, 17]),
         yaxis=dict(visible=False, range=[-2.5, 10.5]),
-        height=480,
-        margin=dict(l=20, r=20, t=110, b=60),
+        height=400,
+        margin=dict(l=20, r=20, t=20, b=20),
     )
     return fig
+   
+    
 
 
 
