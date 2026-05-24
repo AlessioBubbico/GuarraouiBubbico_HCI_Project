@@ -1,649 +1,408 @@
-# Utility functions for Chapter 3 analysis
 import pandas as pd
 import numpy as np
 import plotly.express as px
 import plotly.graph_objects as go
+from general_ut import load_optimized_csv
 
-
-COUNTRY_MAPPING = {
-    'USA': 'United States',
-    'US': 'United States',
-    'United States of America': 'United States',
-    'UK': 'United Kingdom',
-    'South Korea': 'South Korea',
-    'North Korea': 'North Korea'
-}
-# ==========================================
-# 1. GEOGRAPHIC DISTRIBUTION FUNCTIONS
-# ==========================================
-
-def prepare_location_data(people_df):
+def plot_top_anticipated_anime(stats_df, details_df):
     """
-    Extracts countries from the 'location' column and counts users per country.
-    Returns a DataFrame with 'country' and 'people_count'.
+    Merges stats and details to find the top 20 most anticipated anime 
+    based on the 'plan_to_watch' count, returning a horizontal bar chart.
     """
     
-    locations_clean = (
-        people_df.dropna(subset=['location'])
-        .assign(country=people_df['location'].str.split(',').str[-1].str.strip())
+    
+    stats = stats_df[['mal_id', 'plan_to_watch']].copy()
+    details = details_df[['mal_id', 'title']].copy()
+    
+    
+   
+    stats['plan_to_watch'] = pd.to_numeric(stats['plan_to_watch'], errors='coerce')
+    stats = stats.dropna(subset=['plan_to_watch'])
+    
+    
+    merged_df = pd.merge(stats, details, on='mal_id')
+    
+    
+    top_20 = merged_df.sort_values(by='plan_to_watch', ascending=False).head(20)
+    
+    
+    fig = px.bar(
+        top_20,
+        x='plan_to_watch',
+        y='title',
+        orientation='h',
+        title='The Hype Machine: Top 20 Most Anticipated Anime',
+        labels={'plan_to_watch': 'Number of Users (Plan to Watch)', 'title': ''},
+        color='plan_to_watch',
+        color_continuous_scale='Reds', # Palette rossa/infuocata per l'Hype
+        template='plotly_white'
     )
     
-    country_counts = locations_clean.groupby('country').size().reset_index(name='people_count')
-    return country_counts
-
-
-def normalize_country_names(country_counts_df):
-    """
-    Normalizes country names to match Plotly's standard geographical nomenclature.
-    Applies a standard mapping dictionary to fix alternative or abbreviated names.
-    """
-    country_mapping = COUNTRY_MAPPING
-    
-    df = country_counts_df.copy()
-    df['country'] = df['country'].replace(country_mapping)
-    
-    df = df.groupby('country', as_index=False).agg({'people_count': 'sum'})
-    
-    return df
-        
-    
-def make_country_bar_chart(country_counts_df):
-    """
-    Creates a horizontal bar chart showing the distribution of users per country.
-    Shows ALL countries, dynamically adjusting height, and explicitly shows the total count.
-    """
-    
-    total_countries = len(country_counts_df)
-    
-    all_countries = country_counts_df.sort_values('people_count', ascending=True)
-    dynamic_height = max(600, total_countries * 20)
-    
-    fig = go.Figure(data=[
-        go.Bar(
-            y=all_countries['country'],
-            x=all_countries['people_count'],
-            orientation='h',
-            marker=dict(
-                color=all_countries['people_count'],
-                colorscale='Turbo',
-                showscale=True,
-                colorbar=dict(title="Number of Users")
-            ),
-            text=all_countries['people_count'],
-            textposition='auto',
-            hovertemplate='<b>%{y}</b><br>Users: %{x}<extra></extra>'
-        )
-    ])
     
     fig.update_layout(
-        
-        title=dict(
-            text=f"Geographic Distribution of Users<br><sup>Total unique countries represented: <b>{total_countries}</b></sup>",
-            font=dict(size=16)
-        ),
-        xaxis_title="Number of Users",
-        yaxis_title="Country",
-        height=dynamic_height,
-        template="plotly_white",
-        font=dict(size=10),
-        margin=dict(l=150, t=80) 
+        yaxis={'categoryorder': 'total ascending'},
+        margin=dict(t=60, l=20, r=20, b=40),
+        coloraxis_showscale=False 
     )
+    
     return fig
 
-def make_heatmap(map_data_df):
+def plot_hype_source_sankey(stats_df, details_df):
     """
-    Creates an interactive geographical choropleth map.
-    Uses a manual LOGARITHMIC color scale for compatibility across all Plotly versions.
+    Create a Sankey Diagram to visualize the "flow"
+    of hype from the source material to the Top 100 Anime.
+    """
+    
+    id_col = 'mal_id' 
+    
+    stats = stats_df[[id_col, 'plan_to_watch']].copy()
+    details = details_df[[id_col, 'source']].copy()
+    stats['plan_to_watch'] = pd.to_numeric(stats['plan_to_watch'], errors='coerce')
+    
+    merged = pd.merge(stats, details, on=id_col).dropna(subset=['plan_to_watch', 'source'])
+    merged['source'] = merged['source'].astype(str).replace(['Web manga', '4-koma manga'], 'Manga')
+    merged['source'] = merged['source'].replace(['Unknown'], 'Other')
+    
+    top_1000 = merged.sort_values('plan_to_watch', ascending=False).head(1000)
+    counts = top_1000['source'].value_counts()
+    
+    labels = counts.index.tolist() + ["Top 1000 Anticipated Anime"]
+    target_idx = len(labels) - 1 
+    
+    source_indices = list(range(len(counts)))
+    target_indices = [target_idx] * len(counts)
+    values = counts.values.tolist()
+    
+    
+    color_map = {
+        'Manga': 'rgba(203, 42, 39, 0.8)',       # Rosso Hype
+        'Light novel': 'rgba(230, 126, 34, 0.8)', # Arancio
+        'Original': 'rgba(149, 165, 166, 0.8)',   # Grigio 
+        'Visual novel': 'rgba(155, 89, 182, 0.8)',# Viola
+        'Game': 'rgba(241, 196, 15, 0.8)',        # Giallo
+        'Other': 'rgba(52, 73, 94, 0.8)'          # Blu scuro
+    }
+    
+    node_colors = [color_map.get(cat, 'rgba(189, 195, 199, 0.8)') for cat in counts.index] + ['rgba(44, 62, 80, 0.9)']
+    link_colors = [color_map.get(cat, 'rgba(189, 195, 199, 0.5)').replace('0.8', '0.4') for cat in counts.index]
+    
+    fig = go.Figure(data=[go.Sankey(
+        node=dict(
+            pad=20,
+            thickness=30,
+            line=dict(color="black", width=0.5),
+            label=labels,
+            color=node_colors
+        ),
+        link=dict(
+            source=source_indices,
+            target=target_indices,
+            value=values,
+            color=link_colors,
+            hovertemplate='%{source.label} → %{value} Anime<extra></extra>'
+        )
+    )])
+    
+    fig.update_layout(
+        title_text="The Flow of Hype: Where do the Top 1000 Anime come from?",
+        font=dict(size=14, color='black'),
+        height=500,
+        margin=dict(t=60, l=20, r=20, b=20),
+        plot_bgcolor='white'
+    )
+    
+    return fig
+
+def plot_global_hype_density(stats_df, details_df):
+    """
+    Create a Density Heatmap using ALL the 20,000+ anime in the dataset.
+    Resolves the Plotly bug by calculating the logarithm mathematically with Numpy.
     """
    
-    df_for_map = map_data_df[map_data_df['people_count'] > 0].copy()
-
-    df_for_map['log_people'] = np.log10(df_for_map['people_count'])
-
-    fig = px.choropleth(
-        df_for_map,
-        locations='country',
-        locationmode='country names',
-        color='log_people',  
-        hover_name='country',
-        hover_data={'log_people': False, 'people_count': True}, 
-        color_continuous_scale='Spectral_r',     
-        title='Global Distribution of Anime Community Members'
-    )
     
-    fig.update_layout(
-        geo=dict(showframe=False, showcoastlines=True, projection_type='equirectangular'),
-        margin=dict(l=0, r=0, t=50, b=0),
-        coloraxis_colorbar=dict(
-            title="Number of Users",
-            tickvals=[0, 1, 2, 3, 4, 5], 
-            ticktext=['1', '10', '100', '1k', '10k', '100k+'], 
-        )
-    )
-    
-    return fig 
-
-def make_animated_heatmap(profiles_df):
-    """
-    Crea una mappa coropletica animata che mostra come la comunità anime si è diffusa nel tempo.
-    La mappa si colora in base al numero cumulativo di utenti iscritti per paese, 
-    seguendo la timeline della colonna 'joined'.
-    
-    Args:
-        profiles_df: DataFrame con colonne 'joined' e 'location'
-    
-    Returns:
-        Figura Plotly animata con una choropleth map interattiva
-    """
-
-    df = profiles_df.dropna(subset=['joined', 'location']).copy()
-    
-    df['year'] = pd.to_datetime(df['joined'], errors='coerce').dt.year
-    df['country'] = df['location'].str.split(',').str[-1].str.strip()
-    df['country'] = df['country'].replace(COUNTRY_MAPPING)
-    
-    df = df.dropna(subset=['year'])
-    df['year'] = df['year'].astype(int)
-
-    start_year = df['year'].min()
-    end_year = df['year'].max()
-    all_years = range(start_year, end_year + 1)
-    all_countries = df['country'].unique()
+    id_col = 'mal_id' 
     
     
-    idx = pd.MultiIndex.from_product([all_countries, all_years], names=['country', 'year'])
+    stats = stats_df[[id_col, 'plan_to_watch']].copy()
+    details = details_df[[id_col, 'score']].copy()
     
-    df_counts = df.groupby(['country', 'year']).size().reset_index(name='new_users')
+    merged = pd.merge(stats, details, on=id_col)
+    merged['plan_to_watch'] = pd.to_numeric(merged['plan_to_watch'], errors='coerce')
+    merged['score'] = pd.to_numeric(merged['score'], errors='coerce')
     
-    df_full = df_counts.set_index(['country', 'year']).reindex(idx, fill_value=0).reset_index()
+   
+    merged = merged.dropna()
+    merged = merged[merged['plan_to_watch'] > 0]
+    
+   
+    merged['log_hype'] = np.log10(merged['plan_to_watch'])
     
     
-    df_full = df_full.sort_values(by=['country', 'year'])
-    df_full['total_users'] = df_full.groupby('country')['new_users'].cumsum()
-    
-    df_full['log_users'] = np.log10(df_full['total_users'] + 1)
-    max_log = df_full['log_users'].max()
-
-    fig = px.choropleth(
-        df_full,
-        locations='country',
-        locationmode='country names',
-        color='log_users',
-        hover_name='country',
-        hover_data={'log_users': False, 'total_users': True, 'new_users': True, 'year': True},
-        animation_frame='year',
-        color_continuous_scale='Spectral_r',
-        range_color=[0, max_log],
-        title='Global Diffusion of the Anime Community Over Time'
-    )
-    
-    fig.update_layout(
-        geo=dict(showframe=False, showcoastlines=True, projection_type='equirectangular'),
-        margin=dict(l=0, r=0, t=60, b=0),
-        height=600,
-        coloraxis_colorbar=dict(
-            title="Cumulative Users",
-            tickvals=[0, 1, 2, 3, 4, 5], 
-            ticktext=['1', '10', '100', '1k', '10k', '100k+'], 
-        )
-    )
-    
-    fig.update_layout(
-        updatemenus=[{
-            'type': 'buttons',
-            'showactive': False,
-            'buttons': [
-                {'label': 'Play', 'method': 'animate', 'args': [None, {'frame': {'duration': 500}}]},
-                {'label': 'Pause', 'method': 'animate', 'args': [[None], {'frame': {'duration': 0}, 'transition': {'duration': 0}}]}
-            ]
-        }]
-    )
-    
-    return fig
-# ==========================================
-# 2. TEMPORAL TRENDS FUNCTIONS
-# ==========================================
-
-def prepare_temporal_data(profiles_df):
-    """
-    Extracts join years and countries directly from profiles_df.
-    Fills missing years with 0 to prevent jagged "spaghetti" lines in Plotly.
-    """
-    
-    df = profiles_df.dropna(subset=['joined', 'location']).copy()
-    df['join_year'] = pd.to_datetime(df['joined'], errors='coerce').dt.year
-    df['country'] = df['location'].str.split(',').str[-1].str.strip()
-    
-    df['country'] = df['country'].replace(COUNTRY_MAPPING)
-    
-    df = df.dropna(subset=['join_year'])
-    df['join_year'] = df['join_year'].astype(int)
-    
-    raw_growth = (
-        df.groupby(['country', 'join_year'])
-        .size()
-        .reset_index(name='new_users')
-    )
-    
-    pivot_df = raw_growth.pivot(index='join_year', columns='country', values='new_users').fillna(0)
-    
-    growth_df = pivot_df.reset_index().melt(
-        id_vars='join_year', 
-        value_name='new_users'
-    )
-    
-    growth_df = growth_df.sort_values(['country', 'join_year'])
-    
-    return growth_df
-
-
-def plot_temporal_growth(growth_df):
-    """
-    Plots an interactive multi-line chart of new users over time.
-    Shows only the Top 10 countries by default, leaving the rest available in the legend.
-    """
-    
-    top_10_countries = growth_df.groupby('country')['new_users'].sum().nlargest(10).index.tolist()
-    
-    fig = px.line(
-        growth_df,
-        x='join_year',
-        y='new_users',
-        color='country',
-        title='The Global Takeover: Annual New Users by Country',
-        labels={'join_year': 'Year Joined', 'new_users': 'New Users', 'country': 'Country'},
-        template='plotly_white',
-        markers=True
-    )
-    
-    fig.for_each_trace(
-        lambda trace: trace.update(visible=True) if trace.name in top_10_countries else trace.update(visible='legendonly')
-    )
-    
-    fig.update_layout(
-        hovermode='x unified',
-        legend_title_text='Interactive Menu:<br>(Click name to toggle)',
-        xaxis=dict(showgrid=False, title=""),
-        yaxis=dict(showgrid=True, gridcolor='#e0e0e0', title="Number of New Users"),
-        margin=dict(l=40, r=20, t=60, b=40)
-    )
-    
-    return fig
-
-def analyze_survivor_bias(profiles_df):
-    """
-    Analyzes the average number of completed anime by registration year to prove
-    the 'Survivor Bias' hypothesis for recent years.
-    """
-    import pandas as pd
-    import plotly.express as px
-    
-    df = profiles_df.copy()
-    
-    df['join_year'] = pd.to_datetime(df['joined'], errors='coerce').dt.year
-    df = df.dropna(subset=['join_year'])
-    df['join_year'] = df['join_year'].astype(int)
-    
-    df['completed_num'] = pd.to_numeric(df['completed'].astype(str).str.replace(',', ''), errors='coerce')
-    
-    avg_completed = df.groupby('join_year')['completed_num'].mean().reset_index()
-    
-    fig = px.bar(
-        avg_completed,
-        x='join_year',
-        y='completed_num',
-        title='Proving the Bias: Average Anime Completed by Registration Year',
-        labels={'join_year': 'Year Joined', 'completed_num': 'Average Completed Anime'},
+    fig = px.density_heatmap(
+        merged,
+        x='log_hype',
+        y='score',
+        nbinsx=50,
+        nbinsy=40,
+        color_continuous_scale='Plasma', 
+        title='The Global Landscape: Hype vs. Reality (20,000+ Anime)',
+        labels={
+            'log_hype': 'Anticipation Magnitude (Log10 of Plan to Watch)', 
+            'score': 'Reality (Final User Score)'
+        },
         template='plotly_white'
     )
     
-    fig.update_traces(marker_color='#e74c3c') 
     fig.update_layout(
-        xaxis=dict(showgrid=False, title=""), 
-        yaxis=dict(showgrid=True, gridcolor='#e0e0e0', title="Avg. Completed Anime"),
-        margin=dict(l=40, r=20, t=60, b=40)
+        margin=dict(t=60, l=40, r=20, b=40),
+        xaxis=dict(
+            tickmode='array',
+            tickvals=[1, 2, 3, 4, 5, 6],
+            ticktext=['10', '100', '1K', '10K', '100K', '1M+'] 
+        )
     )
     
     return fig
 
-def plot_anime_masterpieces_over_time(anime_df):
+def plot_vanguard_demographics(stats_df, details_df):
     """
-    Analyzes the 'hype' factor by counting how many highly-rated anime 
-    (score >= 8.0) were released each year.
-    Uses details_optimized dataset.
+    Create a Scatter Plot of the Top 500 anime colored by Target Demographic.
+    Demonstrates which segment of the audience leads the global conquest.
     """
     
-    df = anime_df.dropna(subset=['start_date', 'score']).copy()
+    id_col = 'mal_id'
     
-    df['release_year'] = df['start_date'].dt.year
+    stats = stats_df[[id_col, 'plan_to_watch']].copy()
+    cols_to_keep = [id_col, 'title', 'score']
+    if 'demographics' in details_df.columns:
+        cols_to_keep.append('demographics')
+        
+    details = details_df[cols_to_keep].copy()
+    merged = pd.merge(stats, details, on=id_col).dropna(subset=['plan_to_watch', 'score'])
     
-    df = df[(df['release_year'] >= 2005) & (df['release_year'] <= 2025)]
+    merged['plan_to_watch'] = pd.to_numeric(merged['plan_to_watch'], errors='coerce')
+    merged['score'] = pd.to_numeric(merged['score'], errors='coerce')
+    merged = merged.dropna(subset=['plan_to_watch', 'score'])
     
-    df['is_masterpiece'] = (df['score'] >= 8.0).astype(int)
+    def clean_demo(x):
+        x = str(x)
+        if 'Shounen' in x: return 'Shounen (Young Male)'
+        elif 'Seinen' in x: return 'Seinen (Adult Male)'
+        elif 'Shoujo' in x: return 'Shoujo (Young Female)'
+        elif 'Josei' in x: return 'Josei (Adult Female)'
+        elif 'Kids' in x: return 'Kids'
+        else: return 'General Audience / Unknown'
+        
+    if 'demographics' in merged.columns:
+        merged['Target Audience'] = merged['demographics'].apply(clean_demo)
+    else:
+        merged['Target Audience'] = 'General Audience / Unknown'
+        
+    top_500 = merged.sort_values('plan_to_watch', ascending=False).head(500)
     
-    yearly_hits = df.groupby('release_year')['is_masterpiece'].sum().reset_index()
-    yearly_hits.rename(columns={'is_masterpiece': 'hit_count'}, inplace=True)
+    fig = px.scatter(
+        top_500, 
+        x='plan_to_watch', 
+        y='score',
+        color='Target Audience', 
+        hover_name='title',
+        title='Weapons of the Vanguard: The Top 500 by Demographic Target',
+        labels={'plan_to_watch': 'Global Buzz (Plan to Watch)', 'score': 'Final Score (Territory Held)'},
+        template='plotly_white', 
+        opacity=0.8,
+        color_discrete_map={
+            'Shounen (Young Male)': '#e74c3c',       
+            'Seinen (Adult Male)': '#34495e',        
+            'Shoujo (Young Female)': '#e84393',      
+            'General Audience / Unknown': '#bdc3c7'  
+        }
+    )
     
+    fig.update_traces(marker=dict(size=12, line=dict(width=1, color='White')))
+    fig.update_layout(
+        margin=dict(t=60, l=40, r=20, b=40),
+        legend_title_text='Target Demographic'
+    )
+    
+    return fig
+    
+
+def plot_pre_release_bias(file_path):
+    """
+    Analyze the distribution of ratings assigned to anime in the 'Plan to Watch' state.
+    Use chunking to process large datasets
+    without saturating RAM.
+    """
+
+    score_counts = pd.Series(dtype=int)
+    chunk_size = 1000000  
+
+
+    try:
+        for chunk in pd.read_csv(file_path, chunksize=chunk_size, usecols=['score']):
+            
+            valid_scores = chunk[chunk['score'] > 0]['score']
+            
+            counts = valid_scores.value_counts()
+            score_counts = score_counts.add(counts, fill_value=0)
+    except FileNotFoundError:
+        print(f"Errore: Il file {file_path} non è stato trovato. Verifica il percorso.")
+        return None
+
+    
+    score_counts = score_counts.sort_index()
+
+    
+    df_plot = pd.DataFrame({
+        'Score': score_counts.index.astype(int),
+        'Count': score_counts.values
+    })
+
     fig = px.bar(
-        yearly_hits,
-        x='release_year',
-        y='hit_count',
-        title='The "Hype" Factor: Highly Rated Anime Released per Year (Score ≥ 8.0)',
-        labels={'release_year': 'Release Year', 'hit_count': 'Number of Masterpieces'},
+        df_plot,
+        x='Score',
+        y='Count',
+        title='Pre-Release Bias: Score Distribution in "Plan to Watch" State',
+        labels={'Score': 'Assigned Score (1-10)', 'Count': 'Number of Ratings'},
+        template='plotly_white'
+    )
+
+    fig.update_xaxes(tickmode='linear', tick0=1, dtick=1)
+    fig.update_traces(marker_color='#2c3e50') 
+    fig.update_layout(margin=dict(t=60, l=40, r=20, b=40))
+
+    return fig
+
+def plot_bias_vs_reality(ptw_path, completed_path):
+    """
+    Compare the distribution of ratings between 'Plan to Watch' and 'Completed'.
+    Use a density area plot (Ridgeline/Density style)
+    for a more elegant and modern visual impact.
+    """
+
+    def get_score_distribution(file_path):
+        score_counts = pd.Series(dtype=int)
+        chunk_size = 1000000
+        try:
+            for chunk in pd.read_csv(file_path, chunksize=chunk_size, usecols=['score']):
+                valid_scores = chunk[chunk['score'] > 0]['score']
+                score_counts = score_counts.add(valid_scores.value_counts(), fill_value=0)
+        except Exception as e:
+            print(f"Errore nella lettura di {file_path}: {e}")
+            return None
+        
+        score_counts = score_counts.reindex(range(1, 11), fill_value=0)
+        return score_counts
+
+    print("Elaborazione dati 'Plan to Watch' in corso...")
+    ptw_counts = get_score_distribution(ptw_path)
+    
+    print("Elaborazione dati 'Completed' in corso...")
+    comp_counts = get_score_distribution(completed_path)
+
+    if ptw_counts is None or comp_counts is None:
+        return None
+
+
+    ptw_pct = (ptw_counts / ptw_counts.sum()) * 100
+    comp_pct = (comp_counts / comp_counts.sum()) * 100
+
+    
+    fig = go.Figure()
+    
+    fig.add_trace(go.Scatter(
+        x=comp_pct.index, 
+        y=comp_pct.values, 
+        name='Reality (Completed)',
+        mode='lines',
+        line=dict(color='#34495e', width=3, shape='spline'), 
+        fill='tozeroy',
+        fillcolor='rgba(52, 73, 94, 0.4)' 
+    ))
+
+    
+    fig.add_trace(go.Scatter(
+        x=ptw_pct.index, 
+        y=ptw_pct.values, 
+        name='Anticipation (Plan to Watch)', 
+        mode='lines',
+        line=dict(color='#e74c3c', width=3, shape='spline'), 
+        fill='tozeroy',
+        fillcolor='rgba(231, 76, 60, 0.3)' 
+    ))
+
+
+    fig.update_layout(
+        title='The Reality Check: Pre-Release Bias vs. Final Verdict',
+        xaxis_title='Assigned Score',
+        yaxis_title='Density (% of Total Votes)',
         template='plotly_white',
-        color='hit_count',
-        color_continuous_scale='Sunsetdark'
+        hovermode="x unified", 
+        legend=dict(
+            yanchor="top",
+            y=0.99,
+            xanchor="left",
+            x=0.01,
+            bgcolor='rgba(255,255,255,0.8)'
+        ),
+        margin=dict(t=60, l=40, r=20, b=40)
     )
     
-    fig.update_layout(
-        xaxis=dict(showgrid=False, title="", dtick=1), 
-        yaxis=dict(showgrid=True, gridcolor='#e0e0e0', title="Highly Rated Anime (Count)"),
-        margin=dict(l=40, r=20, t=60, b=40)
-    )
-    
+    fig.update_xaxes(tickmode='linear', tick0=1, dtick=1, range=[1, 10])
+
     return fig
 
-    # ==========================================
-# 3. DEMOGRAPHIC FUNCTIONS (GENDER & AGE)
-# ==========================================
+def plot_hype_vs_dropout_tiered(stats_df, details_df):
+    """
+    Analyze the correlation between hype (Plan to Watch) and drop rate,
+    segmenting titles into 'Tiers' (levels) of popularity to overcome
+    the problem of overplotting and visualize the median trend through a Box Plot.
+    """
 
-def plot_gender_breakdown(profiles_df):
-    """
-    Analyzes the gender distribution of the anime community.
-    Handles NaN values by categorizing them as 'Not Specified', 
-    which is a highly relevant metric in internet culture.
-    """
-    
-    df = profiles_df.copy()
-    
-    # DOPO
-    df['gender'] = df['gender'].cat.add_categories('Not Specified').fillna('Not Specified')
-    
-    df['gender'] = df['gender'].str.capitalize()
-    
-    gender_counts = df['gender'].value_counts().reset_index()
-    gender_counts.columns = ['gender', 'user_count']
-    
-    color_map = {
-        'Male': '#3498db',         # Blu
-        'Female': '#e74c3c',       # Rosso/Rosa scuro
-        'Non-binary': '#9b59b6',   # Viola
-        'Not specified': '#95a5a6' # Grigio 
-    }
-    
-    fig = px.pie(
-        gender_counts,
-        names='gender',
-        values='user_count',
-        title='Who Watches Anime? Community Gender Breakdown',
-        color='gender',
-        color_discrete_map=color_map,
-        hole=0.4 
-    )
-    
-    fig.update_traces(textposition='inside', textinfo='percent+label')
-    fig.update_layout(margin=dict(t=60, b=40, l=0, r=0))
-    
-    return fig
-
-def process_demographic_trends(ratings_file_path, profiles_df, anime_details_df, chunk_size=1000000):
-    """
-    Processes the massive ratings CSV file in chunks to prevent Out-Of-Memory (OOM) errors.
-    Merges the data with user profiles and anime details to extract demographic engagement.
-    Returns a highly aggregated, lightweight DataFrame ready for Sunburst Chart visualization.
-    
-    Parameters:
-    - ratings_file_path (str): The path to the ratings CSV file.
-    - profiles_df (pd.DataFrame): The dataframe containing user profiles (must have 'username', 'gender').
-    - anime_details_df (pd.DataFrame): The dataframe containing anime details (must have 'mal_id', 'demographics').
-    - chunk_size (int): Number of rows to read per chunk (default: 1,000,000).
-    
-    Returns:
-    - pd.DataFrame: Aggregated view counts grouped by gender and anime demographics.
-    """
-    
-    print("Starting chunked extraction for demographic trends...")
-    
-    # 1. Prepare reference datasets in memory
-    prof_mini = profiles_df[['username', 'gender']].copy()
-    # DOPO
-    prof_mini['gender'] = prof_mini['gender'].cat.add_categories('Not Specified').fillna('Not Specified').str.capitalize()
-    
-    anime_mini = anime_details_df[['mal_id', 'demographics']].copy()
-    anime_mini = anime_mini.dropna(subset=['demographics'])
-    
-    # 2. Accumulator for partial results
-    accumulated_trends = pd.DataFrame()
-    
-    # Memory optimization for CSV reading
-    dtypes = {'username': 'string', 'anime_id': 'int32'}
-    chunk_count = 0
-    
-    # 3. Block processing (Chunking)
-    for chunk in pd.read_csv(ratings_file_path, usecols=['username', 'anime_id'], dtype=dtypes, chunksize=chunk_size):
-        chunk_count += 1
-        print(f"  -> Processing chunk {chunk_count}...")
-        
-        # Merges
-        merged = chunk.merge(prof_mini, on='username', how='inner')
-        merged = merged.merge(anime_mini, left_on='anime_id', right_on='mal_id', how='inner')
-        
-        # Aggregate the chunk
-        chunk_trend = merged.groupby(['gender', 'demographics'], observed=True).size().reset_index(name='view_count')
-        accumulated_trends = pd.concat([accumulated_trends, chunk_trend])
-        
-    # 4. Final aggregation
-    final_trends = accumulated_trends.groupby(['gender', 'demographics'], observed=True)['view_count'].sum().reset_index()
-    print("Data processing completed successfully!")
-    
-    return final_trends
-
-def plot_demographic_heatmap(agg_df):
-    """
-    Creates a Heatmap to explore the relationship between user gender and anime demographics.
-    Uses a pivot table to format the aggregated data correctly for a matrix visualization.
-    """
-    
-    pivot_df = agg_df.pivot(index='gender', columns='demographics', values='view_count')
+    id_col = 'mal_id'
     
     
-    pivot_df = pivot_df.fillna(0)
+    df = pd.merge(stats_df[[id_col, 'plan_to_watch', 'dropped', 'completed']],
+                  details_df[[id_col, 'title', 'type']], on=id_col)
+                  
     
-    fig = px.imshow(
-        pivot_df,
-        text_auto=True, 
-        aspect="auto",  
-        color_continuous_scale='Viridis', 
-        title='Heatmap: User Gender vs Anime Demographics',
-        labels=dict(x="Anime Demographic", y="User Gender", color="Completed Anime")
-    )
-    
-    fig.update_layout(
-        xaxis_title="Target Demographic",
-        yaxis_title="User Gender",
-        margin=dict(t=60, l=0, r=0, b=0)
-    )
-    
-    return fig
-
-def plot_drop_rate_by_gender(profiles_df):
-    """
-    Calculates the Drop Rate metric for each user and visualizes 
-    its distribution across genders using a Violin Plot.
-    Includes an inner box plot for summary statistics.
-    """
-    
-    df = profiles_df.dropna(subset=['completed', 'dropped', 'gender']).copy()
-
-    df['completed'] = pd.to_numeric(df['completed'], errors='coerce')
+    df['plan_to_watch'] = pd.to_numeric(df['plan_to_watch'], errors='coerce')
     df['dropped'] = pd.to_numeric(df['dropped'], errors='coerce')
-    
-    df = df.dropna(subset=['completed', 'dropped'])
-    df = df[df['completed'] >= 10]
-    
-    
-    df['gender'] = df['gender'].cat.add_categories('Not specified').fillna('Not specified').str.capitalize()
+    df['completed'] = pd.to_numeric(df['completed'], errors='coerce')
+    df = df.dropna()
+    df = df[df['type'] == 'TV'].copy()
+    df = df[(df['completed'] + df['dropped']) > 5000].copy()
+
     
     df['drop_rate'] = (df['dropped'] / (df['completed'] + df['dropped'])) * 100
+
     
-    df_filtered = df[df['drop_rate'] <= 50]
+    bins = [0, 10000, 50000, 200000, float('inf')]
+    labels = ['Niche (<10k)', 'Medium (10k-50k)', 'Mainstream (50k-200k)', 'Blockbuster (>200k)']
+    df['hype_tier'] = pd.cut(df['plan_to_watch'], bins=bins, labels=labels)
+
     
-    color_map = {
-        'Male': '#3498db',
-        'Female': '#e74c3c',
-        'Non-binary': '#9b59b6',
-        'Not specified': '#95a5a6'
-    }
-    
-    fig = px.violin(
-        df_filtered,
-        x='gender',
+    fig = px.box(
+        df,
+        x='hype_tier',
         y='drop_rate',
-        color='gender',
-        color_discrete_map=color_map,
-        box=True,       
-        points=False,   
-        title='The Patience Hypothesis: Anime Drop Rate by Gender',
-        labels={'drop_rate': 'Drop Rate (%)', 'gender': 'User Gender'},
-        template='plotly_white'
+        color='hype_tier',
+        title='The Tourist Effect: Drop Rate Across Anticipation Tiers',
+        labels={
+            'hype_tier': 'Anticipation Level (Plan to Watch)', 
+            'drop_rate': 'Drop Rate (%)'
+        },
+        template='plotly_white',
+        points="all", 
+        color_discrete_sequence=px.colors.qualitative.Prism
     )
     
+    
+    fig.update_xaxes(categoryorder='array', categoryarray=labels)
+    fig.update_traces(marker=dict(opacity=0.1, size=3)) 
     fig.update_layout(
-        xaxis_title="",
-        yaxis_title="Drop Rate (%)",
         showlegend=False,
         margin=dict(t=60, l=40, r=20, b=40)
     )
-    
-    return fig
 
-def plot_engagement_depth(profiles_df):
-    """
-    Creates a histogram to analyze the engagement depth of users based on 
-    the number of anime they have completed. 
-    Includes a type conversion fix and filters out extreme outliers for better readability.
-    """
-    import pandas as pd
-    import plotly.express as px
-    
-    df = profiles_df.dropna(subset=['completed']).copy()
-    
-    df['completed'] = pd.to_numeric(df['completed'], errors='coerce')
-    df = df.dropna(subset=['completed'])
-    
-    df_filtered = df[df['completed'] <= 1500]
-    
-    fig = px.histogram(
-        df_filtered,
-        x='completed',
-        nbins=50,
-        title='Casual vs. Hardcore: Engagement Depth (Completed Anime)',
-        labels={'completed': 'Number of Completed Anime', 'count': 'Number of Users'},
-        color_discrete_sequence=['#f39c12'], 
-        template='plotly_white'
-    )
-    
-    fig.update_layout(
-        xaxis_title="Completed Anime",
-        yaxis_title="Number of Users",
-        bargap=0.1,
-        margin=dict(t=60, l=40, r=20, b=40)
-    )
-    
-    return fig
-
-def plot_engagement_demographics(profiles_df):
-    """
-    Categorizes users into engagement tiers and creates a 100% Stacked Bar Chart 
-    to visualize how the gender distribution shifts across different levels of fandom.
-    """
-    import pandas as pd
-    import plotly.express as px
-    
-    df = profiles_df.dropna(subset=['completed', 'gender']).copy()
-    df['completed'] = pd.to_numeric(df['completed'], errors='coerce')
-    df = df.dropna(subset=['completed'])
-    df['gender'] = df['gender'].cat.add_categories('Not specified').fillna('Not specified').str.capitalize()
-    
-    bins = [-1, 50, 200, 500, 1500]
-    labels = ['Casual (0-50)', 'Regular (51-200)', 'Dedicated (201-500)', 'Hardcore (501-1500)']
-    df['engagement_tier'] = pd.cut(df['completed'], bins=bins, labels=labels)
-    
-    tier_gender_counts = df.groupby(['engagement_tier', 'gender'], observed=False).size().reset_index(name='count')
-    
-    tier_totals = tier_gender_counts.groupby('engagement_tier', observed=False)['count'].transform('sum')
-    tier_gender_counts['percentage'] = (tier_gender_counts['count'] / tier_totals) * 100
-    
-    tier_gender_counts = tier_gender_counts.dropna(subset=['percentage'])
-    
-    color_map = {
-        'Male': '#3498db',
-        'Female': '#e74c3c',
-        'Non-binary': '#9b59b6',
-        'Not specified': '#95a5a6'
-    }
-    
-    fig = px.bar(
-        tier_gender_counts,
-        x='engagement_tier',
-        y='percentage',
-        color='gender',
-        color_discrete_map=color_map,
-        title='The Gender Shift: Demographics by Engagement Tier',
-        labels={'percentage': 'Percentage of Users (%)', 'engagement_tier': 'Engagement Tier'},
-        text=tier_gender_counts['percentage'].apply(lambda x: f'{x:.1f}%'), 
-        template='plotly_white'
-    )
-    
-    fig.update_layout(
-        barmode='stack', 
-        xaxis_title="",
-        yaxis_title="Proportion (%)",
-        margin=dict(t=60, l=40, r=20, b=40)
-    )
-    
-    fig.update_traces(textposition='inside', textfont=dict(color='white', size=12))
-    
-    return fig
-
-def plot_age_distribution(profiles_df):
-    """
-    Calculates the age of users from their birthday and plots the distribution.
-    Filters out unrealistic outliers (ages < 10 or > 80) for an accurate representation.
-    """
-    import pandas as pd
-    import plotly.express as px
-    
-    # 1. Lavoriamo su una copia dei dati con compleanni validi
-    df = profiles_df.dropna(subset=['birthday']).copy()
-    
-    # 2. Convertiamo in formato datetime (errors='coerce' trasforma gli errori in NaT/Null)
-    df['birthday'] = pd.to_datetime(df['birthday'], errors='coerce')
-    df = df.dropna(subset=['birthday'])
-    
-    # 3. Calcoliamo l'età stimata (usiamo il 2025 come anno di riferimento)
-    df['age'] = 2025 - df['birthday'].dt.year
-    
-    # 4. Filtro Anti-Troll: teniamo solo le età realistiche tra 10 e 80 anni
-    df_filtered = df[(df['age'] >= 10) & (df['age'] <= 80)]
-    
-    # 5. Creiamo l'istogramma
-    fig = px.histogram(
-        df_filtered,
-        x='age',
-        nbins=35, # Numero di barre per raggruppare bene le età
-        title='The Anime Audience: Age Distribution',
-        labels={'age': 'User Age', 'count': 'Number of Users'},
-        color_discrete_sequence=['#2ecc71'], # Verde smeraldo
-        template='plotly_white'
-    )
-    
-    # 6. Estetica del grafico
-    fig.update_layout(
-        xaxis_title="Age (Years)",
-        yaxis_title="Number of Users",
-        bargap=0.05,
-        margin=dict(t=60, l=40, r=20, b=40)
-    )
-    
     return fig

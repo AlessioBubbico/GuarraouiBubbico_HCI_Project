@@ -5,7 +5,7 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 from functools import reduce
 from pathlib import Path
-
+from general_ut import load_optimized_csv
 
 BG    = '#0d1117'                  
 PAPER = '#161b22'                 
@@ -44,7 +44,7 @@ def _load(path=None):
     if path is None:
         path = Path(__file__).resolve().parent.parent / 'data' / 'optimized' / 'details_optimized.csv'
 
-    df = pd.read_csv(path)
+    df = load_optimized_csv(path)
     df['year'] = (
         pd.to_datetime(df['start_date'], errors='coerce', utc=True)
         .dt.year.astype('Int64')

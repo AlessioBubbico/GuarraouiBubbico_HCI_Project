@@ -1,494 +1,767 @@
-# Utility functions for Chapter 5 analysis
 import pandas as pd
 import numpy as np
 import plotly.express as px
 import plotly.graph_objects as go
-from numpy import trapezoid
+ 
+ 
 
+# 6.1 
 
-
-def plot_fav_type(favs_df):
-  
-
-    COLOR_MAP = {
-        "character": "#E63946",
-        "anime"    : "#58a6ff",
-        "people"   : "#3fb950",
-        "company"  : "#ffa657",
-    }
-
-    fav_agg = (
-        favs_df
-        .groupby("fav_type", as_index=False)
-        .agg(count=("username", "count"))
-        .sort_values("count", ascending=False)
+def plot_studio_lorenz_curve(details_df):
+    """
+    Computes and plots the Lorenz Curve for anime studio production.
+    Studios are sorted from least to most productive. The x-axis represents
+    the cumulative share of studios, the y-axis the cumulative share of
+    total anime produced.
+    The further the curve bows below the diagonal, the more oligopolistic
+    the market. Annotates the Gini coefficient as a summary inequality index.
+    Adds invisible hover points at three narrative milestones along the curve.
+    No for-loops: uses groupby, cumsum and trapz entirely.
+    """
+    df = details_df[['mal_id', 'studios']].copy()
+    df = df.dropna(subset=['studios'])
+    df = df[df['studios'].str.strip() != '']
+ 
+    studio_counts = (
+        df.groupby('studios')['mal_id']
+        .count()
+        .reset_index(name='productions')
+        .sort_values('productions')
         .reset_index(drop=True)
     )
-    
-    fav_agg["label"] = fav_agg["fav_type"].str.capitalize()
-    fav_agg["color"] = fav_agg["fav_type"].map(COLOR_MAP).fillna("#6e7681")
-    fav_agg["pct"] = (fav_agg["count"] / fav_agg["count"].sum() * 100).round(1)
-    fav_agg["count_fmt"] = fav_agg["count"].apply(lambda v: f"{v:,}")
-    
-    
-    fav_agg["cells"] = np.round(fav_agg["count"] / fav_agg["count"].sum() * 100).astype(int)
-    
-    
-    diff = 100 - fav_agg["cells"].sum()
-    if diff != 0:
-        fav_agg.loc[0, "cells"] += diff 
-
-    
-    fav_agg["legend_text"] = (
-        "<span style='color:" + fav_agg["color"] + "; font-size:18px'>■</span>  "
-        + "<b>" + fav_agg["label"] + "</b><br>"
-        + "<span style='font-size:11px; color:rgba(255,255,255,0.6)'>"
-        + fav_agg["count_fmt"] + "  (" + fav_agg["pct"].astype(str) + "%)</span>"
-    )
-
-    # 4. Build the 10x10 Grid sequence
-    type_seq = fav_agg.loc[fav_agg.index.repeat(fav_agg["cells"])].reset_index(drop=True)
-    
-    grid = pd.DataFrame({
-        "gx"   : np.arange(100) % 10,
-        "gy"   : np.arange(100) // 10,
-        "color": type_seq["color"].values,
-        "label": type_seq["label"].values,
-    })
-
-   
-    legend_annotations = fav_agg.assign(
-        legend_y = 8.8 - fav_agg.index * 2.8
-    ).apply(
-        lambda r: dict(
-            x=11.2, y=r["legend_y"], text=r["legend_text"],
-            showarrow=False, xanchor="left",
-            font=dict(size=13), xref="x", yref="y",
-        ),
-        axis=1,
-    ).tolist()
-
-   
+ 
+    productions = studio_counts['productions'].values
+    n = len(productions)
+ 
+    cumulative_studios = np.arange(1, n + 1) / n
+    cumulative_productions = productions.cumsum() / productions.sum()
+ 
+    # Gini coefficient via trapezoid formula (vectorised)
+    gini = 1 - 2 * np.trapezoid(cumulative_productions, cumulative_studios)
+ 
     fig = go.Figure()
+ 
+   
     fig.add_trace(go.Scatter(
-        x=grid["gx"], y=grid["gy"],
-        mode="markers",
-        marker=dict(
-            symbol="square", 
-            size=28, 
-            color=grid["color"],
-            line=dict(width=3, color="#111111"), 
-        ),
-        text=grid["label"],
-        hovertemplate="<b>%{text}</b><extra></extra>",
-        showlegend=False,
+        x=[0, 1],
+        y=[0, 1],
+        mode='lines',
+        line=dict(color='#bdc3c7', width=2, dash='dash'),
+        name='Perfect Equality',
+        hoverinfo='skip'
     ))
+ 
     
+    fig.add_trace(go.Scatter(
+        x=np.concatenate([[0], cumulative_studios]),
+        y=np.concatenate([[0], cumulative_productions]),
+        mode='lines',
+        line=dict(color='#e74c3c', width=3),
+        fill='tonexty',
+        fillcolor='rgba(231, 76, 60, 0.15)',
+        name='Actual Distribution',
+        hoverinfo='skip'
+    ))
+ 
+    
+    hover_x = [0.60, 0.95, 1.00]
+    hover_y = [0.08115, 0.39288, 1.00]
+    hover_labels = [
+        '<b>Bottom 60% of studios</b><br>produce only 8% of all anime',
+        '<b>Bottom 95% of studios</b><br>produce only 39% of all anime<br><br>The top 5% produce the remaining 61%',
+        '<b>Toei Animation</b><br>882 anime — the single most<br>productive studio in the dataset'
+    ]
+ 
+    fig.add_trace(go.Scatter(
+        x=hover_x,
+        y=hover_y,
+        mode='markers',
+        marker=dict(size=12, color='#e74c3c', line=dict(width=2, color='white')),
+        name='Key Milestones',
+        hovertemplate='%{customdata}<extra></extra>',
+        customdata=hover_labels
+    ))
+ 
     fig.update_layout(
-        template="plotly_dark",
-        annotations=legend_annotations,
-        xaxis=dict(
-            visible=False, 
-            range=[-0.7, 18]
-        ),
-        yaxis=dict(
-            visible=False, 
-            range=[-1, 10],
-            scaleanchor="x", 
-            scaleratio=1
-        ),
-        height=450,
-        margin=dict(l=20, r=20, t=20, b=20),
-    )
-    
-    return fig
-
-# charcater fame
-def plot_character_fav(characters_df):
-   
-    plot_df = (
-        characters_df[characters_df["favorites"] > 0]
-        .sort_values("favorites", ascending=False)
-        .reset_index(drop=True)
-        .assign(
-            rank=lambda d: np.arange(1, len(d) + 1),
-            log_rank=lambda d: np.log10(np.arange(1, len(d) + 1)),
-            log_favs=lambda d: np.log10(d["favorites"]),
-        )
-    )
-
-    n_zero = int((characters_df["favorites"] == 0).sum())
-    n_total = len(characters_df)
-
-   
-    top_df = plot_df.iloc[:1000]
-    tail_df = plot_df.iloc[1000:].sample(n=min(6000, len(plot_df)-1000), random_state=42)
-    viz_df = pd.concat([top_df, tail_df])
-
-    
-    offsets = pd.DataFrame({
-        "ax": [100, 140, 170, 140, 100],  # Pushes text far to the right in an arc
-        "ay": [-90, -45,   0,  45,  90]   # Stacks text vertically with strict 45px gaps
-    })
-    
-    top5 = plot_df.head(5).reset_index(drop=True)
-    
-    ann_list = pd.concat([top5, offsets], axis=1).apply(
-        lambda r: dict(
-            x=r["log_rank"], y=r["log_favs"],
-            text=f"<b>{r['name']}</b>",
-            showarrow=True, arrowhead=2, arrowwidth=1.2,
-            arrowcolor="rgba(255,255,255,0.45)",
-            ax=r["ax"], ay=r["ay"],
-            bgcolor="rgba(0,0,0,0.75)",
-            bordercolor="rgba(255,255,255,0.2)",
+        title='The Studio Power Structure: Lorenz Curve of Anime Production',
+        xaxis_title='Cumulative Share of Studios (ranked by output)',
+        yaxis_title='Cumulative Share of Total Productions',
+        template='plotly_white',
+        legend=dict(yanchor="top", y=0.15, xanchor="left", x=0.01),
+        margin=dict(t=60, l=40, r=20, b=40),
+        annotations=[dict(
+            x=0.72, y=0.20,
+            text=f'<b>Gini Coefficient: {gini:.3f}</b><br>(0 = perfect equality, 1 = max concentration)',
+            showarrow=False,
+            bgcolor='rgba(255,255,255,0.85)',
+            bordercolor='#e74c3c',
             borderwidth=1,
-            font=dict(size=10, color="white"),
-        ),
-        axis=1,
-    ).tolist()
-
-    insight_annotation = dict(
-        x=3.5, y=4.5,
-
-        showarrow=False,
-        bgcolor="rgba(230,57,70,0.18)",
-        bordercolor="#E63946", borderwidth=1,
-        font=dict(size=12, color="white"),
-        align="left",
+            font=dict(size=12)
+        )]
     )
+ 
+    return fig
+
+def plot_studio_growth_over_time(details_df):
+    """
+    For each year between 1960 and 2025, computes:
+    - Total number of distinct studios active (produced at least one anime)
+    - Number of studios appearing for the first time (new entrants)
+    Handles multi-studio entries by splitting on comma before counting.
+    Visualises as a bar + line dual-axis chart:
+    bars = new entrants per year, line = total active studios.
+    No for-loops: uses explode, groupby and transform entirely.
+    """
+    df = details_df[['mal_id', 'studios', 'start_date']].copy()
+    df['year'] = pd.to_datetime(df['start_date'], errors='coerce').dt.year
+    df = df.dropna(subset=['year', 'studios'])
+    df = df[(df['year'] >= 1960) & (df['year'] <= 2025)]
+    df['year'] = df['year'].astype(int)
+ 
     
-    ann_list.append(insight_annotation)
-
-    fig = go.Figure()
-
-    fig.add_trace(go.Scatter(
-        x=viz_df["log_rank"],
-        y=viz_df["log_favs"],
-        mode="markers",
-        marker=dict(
-            size=5,
-            color=viz_df["log_favs"],
-            colorscale="Reds",
-            opacity=0.6,
-            line=dict(width=0)
-        ),
-        customdata=viz_df[["name", "rank", "favorites"]].values,
-        hovertemplate=(
-            "<b>%{customdata[0]}</b><br>"
-            "Rank: %{customdata[1]:,}<br>"
-            "Favourites: %{customdata[2]:,}<extra></extra>"
-        ),
-        showlegend=False,
-    ))
-
-    fig.update_layout(
-        template="plotly_dark",
-        annotations=ann_list,
-        xaxis=dict(
-            title="Character Rank",
-            showgrid=True,
-            gridcolor="rgba(255,255,255,0.07)",
-            tickvals=[0, 1, 2, 3, 4, 5],
-            ticktext=["1st", "10th", "100th", "1,000th", "10,000th", "100,000th"],
-        ),
-        yaxis=dict(
-            title="Total Favourites",
-            showgrid=True,
-            gridcolor="rgba(255,255,255,0.07)",
-            tickvals=[0, 1, 2, 3, 4, 5],
-            ticktext=["1", "10", "100", "1K", "10K", "100K"],
-        ),
-        height=560,
-        margin=dict(l=70, r=50, t=115, b=70),
+    df['studios'] = df['studios'].str.split(',')
+    df = df.explode('studios')
+    df['studios'] = df['studios'].str.strip()
+    df = df[df['studios'] != '']
+ 
+    
+    active_per_year = (
+        df.groupby('year')['studios']
+        .nunique()
+        .reset_index(name='active_studios')
     )
+ 
+    
+    first_appearance = (
+        df.groupby('studios')['year']
+        .min()
+        .reset_index(name='first_year')
+    )
+ 
 
+    new_per_year = (
+        first_appearance.groupby('first_year')['studios']
+        .count()
+        .reset_index(name='new_studios')
+        .rename(columns={'first_year': 'year'})
+    )
+ 
+    merged = active_per_year.merge(new_per_year, on='year', how='left').fillna(0)
+    merged['new_studios'] = merged['new_studios'].astype(int)
+ 
+    fig = go.Figure()
+ 
+    fig.add_trace(go.Bar(
+        x=merged['year'],
+        y=merged['new_studios'],
+        name='New Studios (first appearance)',
+        marker_color='rgba(231, 76, 60, 0.5)',
+        yaxis='y1'
+    ))
+ 
+    fig.add_trace(go.Scatter(
+        x=merged['year'],
+        y=merged['active_studios'],
+        name='Total Active Studios',
+        mode='lines',
+        line=dict(color='#2c3e50', width=3),
+        yaxis='y2'
+    ))
+ 
+    fig.update_layout(
+        title='An Expanding Universe: New vs. Total Active Studios per Year (1960–2025)',
+        xaxis_title='Year',
+        yaxis=dict(
+            title='New Studios (first appearance)',
+            showgrid=False
+        ),
+        yaxis2=dict(
+            title='Total Active Studios',
+            overlaying='y',
+            side='right',
+            showgrid=True
+        ),
+        template='plotly_white',
+        legend=dict(yanchor="top", y=0.99, xanchor="left", x=0.01),
+        margin=dict(t=60, l=40, r=60, b=40),
+        bargap=0.2
+    )
+ 
     return fig
 
 
-
-
-# main vs supporting
-
-def plot_role_violin(characters_df, character_anime_works_df):
+def plot_studio_experience_vs_score(details_df):
     """
-    Violin plot comparing the favourites distribution of Main vs Supporting characters.
-    Calculates log density in Pandas first to ensure the violin shape renders correctly.
+    For each anime with a valid score, computes the producing studio's
+    'experience' at the time of production — defined as the number of years
+    elapsed since that studio's first anime in the dataset.
+    Studios with multiple entries are handled via explode + groupby min.
+    Experience is then bucketed into three maturity stages:
+    Early (0-2 years), Growing (3-9 years), Mature (10+ years).
+    Visualises score distributions across stages as a box plot.
+    No for-loops: uses explode, groupby, merge and pd.cut entirely.
     """
-    import numpy as np
-    import pandas as pd
-    import plotly.express as px
-
-    has_main = (
-        character_anime_works_df
-        .assign(is_main=lambda d: d["role"] == "Main")
-        .groupby("character_mal_id")["is_main"]
-        .any()
-        .reset_index()
-        .assign(primary_role=lambda d: d["is_main"].map({True: "Main", False: "Supporting"}))
-        .drop(columns="is_main")
+    df = details_df[['mal_id', 'studios', 'start_date', 'score']].copy()
+    df['score'] = pd.to_numeric(df['score'], errors='coerce')
+    df['year'] = pd.to_datetime(df['start_date'], errors='coerce').dt.year
+    df = df.dropna(subset=['score', 'year', 'studios'])
+    df = df[df['studios'].str.strip() != '']
+ 
+    df['studios'] = df['studios'].str.split(',')
+    df = df.explode('studios')
+    df['studios'] = df['studios'].str.strip()
+    df = df[df['studios'] != '']
+    df['year'] = df['year'].astype(int)
+ 
+    first_year = (
+        df.groupby('studios')['year']
+        .min()
+        .reset_index(name='first_year')
     )
-
-    plot_df = (
-        characters_df
-        .merge(has_main, on="character_mal_id", how="left")
-        .assign(primary_role=lambda d: d["primary_role"].fillna("Supporting"))
-        .query("favorites > 0")
-        .assign(Log_Favourites=lambda d: np.log10(d["favorites"]))
-        .rename(columns={"primary_role": "Role"})
+ 
+    df = df.merge(first_year, on='studios')
+    df['experience'] = df['year'] - df['first_year']
+ 
+    df['maturity'] = pd.cut(
+        df['experience'],
+        bins=[-1, 2, 9, float('inf')],
+        labels=['Early (0–2 years)', 'Growing (3–9 years)', 'Mature (10+ years)']
     )
-
-    fig = px.violin(
-        plot_df,
-        x="Role",
-        y="Log_Favourites",
-        color="Role",
-        color_discrete_map={"Main": "#58a6ff", "Supporting": "#E63946"},
-        box=True,
-        points=False,
-        hover_data={"favorites": True, "Log_Favourites": False, "Role": False},
-        labels={"Log_Favourites": "Favourites (log scale)", "Role": ""},
-        template="plotly_dark",
+ 
+    fig = px.box(
+        df,
+        x='maturity',
+        y='score',
+        color='maturity',
+        title='Does Experience Matter? Anime Score by Studio Maturity Stage',
+        labels={
+            'maturity': 'Studio Maturity at Time of Production',
+            'score': 'Anime Score'
+        },
+        template='plotly_white',
+        color_discrete_map={
+            'Early (0–2 years)': '#e74c3c',
+            'Growing (3–9 years)': '#e67e22',
+            'Mature (10+ years)': '#2c3e50'
+        },
+        category_orders={'maturity': ['Early (0–2 years)', 'Growing (3–9 years)', 'Mature (10+ years)']}
     )
-    
+ 
+    fig.update_traces(marker=dict(opacity=0.3, size=3))
     fig.update_layout(
         showlegend=False,
-        height=520,
-        margin=dict(l=60, r=40, t=110, b=60),
-        yaxis=dict(
-            tickmode="array",
-            tickvals=[0, 1, 2, 3, 4, 5],
-            ticktext=["1", "10", "100", "1K", "10K", "100K"]
+        margin=dict(t=60, l=40, r=20, b=40)
+    )
+ 
+    return fig
+
+# 6.2
+
+def plot_specialisation_distribution(person_anime_works_df):
+    """
+    For each person in person_anime_works, normalises position names by
+    stripping episode/variant suffixes (e.g. 'Key Animation (ep 1)' -> 
+    'Key Animation'), then computes the number of distinct roles per person.
+    Plots the distribution as a log-scale histogram to reveal whether the
+    industry workforce tends toward specialisation (few roles) or versatility
+    (many roles).
+    No for-loops: uses str.replace, groupby and nunique entirely.
+    """
+    df = person_anime_works_df.copy()
+    df['position_clean'] = (
+        df['position']
+        .str.replace(r'\s*\(.*\)', '', regex=True)
+        .str.strip()
+    )
+ 
+    roles_per_person = (
+        df.groupby('person_mal_id')['position_clean']
+        .nunique()
+        .reset_index(name='distinct_roles')
+    )
+ 
+    median_val = roles_per_person['distinct_roles'].median()
+ 
+    fig = px.histogram(
+        roles_per_person,
+        x='distinct_roles',
+        nbins=50,
+        log_y=True,
+        title='Specialists or Generalists? Distribution of Distinct Roles per Professional',
+        labels={
+            'distinct_roles': 'Number of Distinct Roles',
+            'count': 'Number of Professionals (log scale)'
+        },
+        template='plotly_white',
+        color_discrete_sequence=['#2c3e50']
+    )
+ 
+    fig.add_vline(
+        x=median_val,
+        line_dash='dash',
+        line_color='#e74c3c',
+        annotation_text=f'Median: {int(median_val)} role(s)',
+        annotation_position='top right'
+    )
+ 
+    fig.update_layout(
+        margin=dict(t=60, l=40, r=20, b=40),
+        bargap=0.05
+    )
+ 
+    return fig
+
+def plot_specialisation_over_time(person_anime_works_df, details_df):
+    """
+    For each professional, computes their 'generation' as the decade of their
+    first credit in person_anime_works, then measures their average number of
+    distinct roles across their career.
+    A declining trend over decades would indicate increasing specialisation —
+    professionals becoming more focused on fewer roles over time.
+    No for-loops: uses str.replace, merge, groupby entirely.
+    """
+    df = person_anime_works_df.copy()
+    df['position_clean'] = (
+        df['position']
+        .str.replace(r'\s*\(.*\)', '', regex=True)
+        .str.strip()
+    )
+    
+    df = df.merge(
+        details_df[['mal_id', 'start_date']],
+        left_on='anime_mal_id',
+        right_on='mal_id'
+    )
+    df['year'] = pd.to_datetime(df['start_date'], errors='coerce').dt.year
+    df = df.dropna(subset=['year'])
+    df['year'] = df['year'].astype(int)
+ 
+    first_year = (
+        df.groupby('person_mal_id')['year']
+        .min()
+        .reset_index(name='first_year')
+    )
+ 
+ 
+    roles_per_person = (
+        df.groupby('person_mal_id')['position_clean']
+        .nunique()
+        .reset_index(name='distinct_roles')
+    )
+ 
+    merged = roles_per_person.merge(first_year, on='person_mal_id')
+ 
+    
+    bins = [1959, 1969, 1979, 1989, 1999, 2009, 2019, 2030]
+    labels = ['1960s', '1970s', '1980s', '1990s', '2000s', '2010s', '2020s']
+    merged['decade'] = pd.cut(merged['first_year'], bins=bins, labels=labels)
+    merged = merged.dropna(subset=['decade'])
+ 
+    avg_roles = (
+        merged.groupby('decade', observed=True)['distinct_roles']
+        .median()
+        .reset_index(name='median_roles')
+    )
+ 
+    fig = px.line(
+        avg_roles,
+        x='decade',
+        y='median_roles',
+        markers=True,
+        title='Growing Specialisation? Median Distinct Roles by Professional Generation',
+        labels={
+            'decade': 'Career Start Decade',
+            'median_roles': 'Median Distinct Roles per Professional'
+        },
+        template='plotly_white',
+        color_discrete_sequence=['#e74c3c']
+    )
+ 
+    fig.update_traces(
+        marker=dict(size=10, color='#e74c3c', line=dict(width=2, color='white')),
+        line=dict(width=3)
+    )
+ 
+    fig.update_layout(
+        margin=dict(t=60, l=40, r=20, b=40)
+    )
+ 
+    return fig
+
+def plot_va_vs_production_growth(voice_works_df, details_df):
+    """
+    Compares the growth of anime productions and active voice actors over time,
+    both indexed to 1980 = 100 for direct comparability.
+    If VA growth outpaces production growth, the workload is spreading across
+    more professionals. If productions grow faster, the same VAs are working more.
+    No for-loops: uses merge and groupby entirely.
+    """
+    
+    productions = (
+        details_df.assign(
+            year=lambda d: pd.to_datetime(d['start_date'], errors='coerce').dt.year
+        )
+        .dropna(subset=['year'])
+        .query('1980 <= year <= 2025')
+        .groupby('year')['mal_id']
+        .count()
+        .reset_index(name='anime_count')
+    )
+    productions['year'] = productions['year'].astype(int)
+ 
+    active_va = (
+        voice_works_df.merge(
+            details_df[['mal_id', 'start_date']],
+            left_on='anime_mal_id',
+            right_on='mal_id'
+        )
+        .assign(
+            year=lambda d: pd.to_datetime(d['start_date'], errors='coerce').dt.year
+        )
+        .dropna(subset=['year'])
+        .query('1980 <= year <= 2025')
+        .groupby('year')['person_mal_id']
+        .nunique()
+        .reset_index(name='va_count')
+    )
+    active_va['year'] = active_va['year'].astype(int)
+ 
+    # Merge and index to 1980 = 100
+    df = productions.merge(active_va, on='year')
+    base_anime = df.loc[df['year'] == 1980, 'anime_count'].values[0]
+    base_va = df.loc[df['year'] == 1980, 'va_count'].values[0]
+ 
+    df['anime_index'] = (df['anime_count'] / base_anime) * 100
+    df['va_index'] = (df['va_count'] / base_va) * 100
+ 
+    fig = go.Figure()
+ 
+    fig.add_trace(go.Scatter(
+        x=df['year'],
+        y=df['anime_index'],
+        name='Anime Productions',
+        mode='lines',
+        line=dict(color='#2c3e50', width=3),
+        hovertemplate='<b>Anime Productions</b><br>Year: %{x}<br>Index: %{y:.1f}<extra></extra>'
+    ))
+ 
+    fig.add_trace(go.Scatter(
+        x=df['year'],
+        y=df['va_index'],
+        name='Active Voice Actors',
+        mode='lines',
+        line=dict(color='#e74c3c', width=3),
+        hovertemplate='<b>Active Voice Actors</b><br>Year: %{x}<br>Index: %{y:.1f}<extra></extra>'
+    ))
+ 
+    fig.add_hline(
+        y=100,
+        line_dash='dash',
+        line_color='#bdc3c7',
+        annotation_text='1980 baseline',
+        annotation_position='bottom right'
+    )
+ 
+    fig.update_layout(
+        title='More Anime, More Voice Actors? Production vs. VA Growth (1980 = 100)',
+        xaxis_title='Year',
+        yaxis_title='Growth Index (1980 = 100)',
+        template='plotly_white',
+        legend=dict(yanchor="top", y=0.99, xanchor="left", x=0.01),
+        margin=dict(t=60, l=40, r=20, b=40),
+        hovermode='x unified'
+    )
+ 
+    return fig
+
+def plot_va_workload_animated(voice_works_df, details_df):
+    """
+    For each year and voice actor, computes:
+    - distinct anime dubbed that year (x-axis)
+    - distinct characters dubbed that year (y-axis)
+    Points are coloured by workload tier:
+    - Light (2-4 characters), Medium (5-14), Heavy (15+)
+    Point size reflects the number of characters dubbed.
+    Animation frame is the year, with a play button.
+    No for-loops: uses merge, groupby, pd.cut entirely.
+    """
+    df = voice_works_df.merge(
+        details_df[['mal_id', 'start_date']],
+        left_on='anime_mal_id',
+        right_on='mal_id'
+    )
+    df['year'] = pd.to_datetime(df['start_date'], errors='coerce').dt.year
+    df = df.dropna(subset=['year'])
+    df = df.query('1980 <= year <= 2025')
+    df['year'] = df['year'].astype(int)
+ 
+    va_per_year = (
+        df.groupby(['year', 'person_mal_id'])
+        .agg(
+            anime_count=('anime_mal_id', 'nunique'),
+            character_count=('character_mal_id', 'nunique')
+        )
+        .reset_index()
+    )
+ 
+    va_per_year = va_per_year[va_per_year['character_count'] >= 2]
+ 
+    va_per_year['workload'] = pd.cut(
+        va_per_year['character_count'],
+        bins=[1, 4, 14, float('inf')],
+        labels=['Light (2–4 characters)', 'Medium (5–14 characters)', 'Heavy (15+ characters)']
+    )
+ 
+    color_map = {
+        'Light (2–4 characters)':   '#95a5a6',
+        'Medium (5–14 characters)': '#e67e22',
+        'Heavy (15+ characters)':   '#e74c3c'
+    }
+ 
+    fig = px.scatter(
+        va_per_year,
+        x='anime_count',
+        y='character_count',
+        animation_frame='year',
+        color='workload',
+        size='character_count',
+        size_max=30,
+        opacity=0.6,
+        title='The Dubbing Workforce in Motion: VA Workload Over Time (1980–2025)',
+        labels={
+            'anime_count': 'Distinct Anime Dubbed',
+            'character_count': 'Distinct Characters Dubbed',
+            'workload': 'Workload Tier',
+            'year': 'Year'
+        },
+        template='plotly_white',
+        color_discrete_map=color_map,
+        category_orders={'workload': ['Light (2–4 characters)', 'Medium (5–14 characters)', 'Heavy (15+ characters)']}
+    )
+ 
+    fig.update_layout(
+        margin=dict(t=60, l=40, r=20, b=40),
+        xaxis=dict(range=[0, 50]),
+        yaxis=dict(range=[0, 80]),
+        legend=dict(
+            title='Workload Tier<br><sup>(point size = number of characters)</sup>',
+            yanchor="top",
+            y=0.99,
+            xanchor="right",
+            x=0.99
         )
     )
-    
+ 
+    fig.layout.updatemenus[0].buttons[0].args[1]['frame']['duration'] = 800
+    fig.layout.updatemenus[0].buttons[0].args[1]['transition']['duration'] = 400
+ 
     return fig
 
-
-def plot_pure_supporting_bar(characters_df, character_anime_works_df):
-
-    is_pure_supp = (
-        character_anime_works_df
-        .assign(is_supp=lambda d: d["role"] == "Supporting")
-        .groupby("character_mal_id")["is_supp"]
-        .all()
-        .reset_index()
-        .query("is_supp == True")["character_mal_id"]
+def plot_va_experience_vs_score(voice_works_df, details_df):
+    """
+    For each voice actor - anime pair, computes the VA's cumulative experience
+    at the time of that production — defined as the number of distinct anime
+    they had already dubbed before that title's start date.
+    Experience is then bucketed into four stages and compared against the
+    anime score using a box plot.
+    No for-loops: uses merge, groupby, transform and pd.cut entirely.
+    """
+    df = voice_works_df.merge(
+        details_df[['mal_id', 'start_date', 'score']],
+        left_on='anime_mal_id',
+        right_on='mal_id'
     )
-
-    top_df = (
-        characters_df[characters_df["character_mal_id"].isin(is_pure_supp)]
-        .query("favorites > 0")
-        .sort_values("favorites", ascending=True)
-        .tail(12)
-        .reset_index(drop=True)
+    df['score'] = pd.to_numeric(df['score'], errors='coerce')
+    df['start_date'] = pd.to_datetime(df['start_date'], errors='coerce')
+    df = df.dropna(subset=['start_date', 'score'])
+    df = df.sort_values('start_date')
+ 
+    df['cumulative_anime'] = (
+        df.groupby('person_mal_id')['anime_mal_id']
+        .transform(lambda x: x.expanding().count() - 1)
     )
+ 
+    df_unique = df.drop_duplicates(subset=['person_mal_id', 'anime_mal_id']).copy()
+    
+    df_unique['experience'] = pd.cut(
+        df_unique['cumulative_anime'],
+        bins=[-1, 0, 9, 49, float('inf')],
+        labels=['Debut (1st anime)', 'Early (2–10)', 'Experienced (11–50)', 'Veteran (50+)']
+    )
+ 
+    fig = px.box(
+        df_unique,
+        x='experience',
+        y='score',
+        color='experience',
+        title='Does VA Experience Predict Anime Quality?',
+        labels={
+            'experience': 'Voice Actor Experience at Time of Production',
+            'score': 'Anime Score'
+        },
+        template='plotly_white',
+        color_discrete_map={
+            'Debut (1st anime)':      '#bdc3c7',
+            'Early (2–10)':           '#e67e22',
+            'Experienced (11–50)':    '#e74c3c',
+            'Veteran (50+)':          '#2c3e50'
+        },
+        category_orders={'experience': ['Debut (1st anime)', 'Early (2–10)', 'Experienced (11–50)', 'Veteran (50+)']}
+    )
+ 
+    fig.update_traces(marker=dict(opacity=0.2, size=3))
+    fig.update_layout(
+        showlegend=False,
+        margin=dict(t=60, l=40, r=20, b=40)
+    )
+ 
+    return fig
 
+# 6.3
+
+def plot_dubbing_languages_overview(voice_works_df):
+    """
+    Computes the total number of dubbing credits per language across
+    the entire dataset and plots a horizontal bar chart.
+    Gives an immediate overview of which languages have the largest
+    dubbing infrastructure in absolute terms.
+    No for-loops: uses groupby and sort_values entirely.
+    """
+    lang_counts = (
+        voice_works_df.groupby('language', observed=True)['person_mal_id']
+        .count()
+        .reset_index(name='credits')
+        .sort_values('credits', ascending=True)
+    )
+ 
     fig = px.bar(
-        top_df,
-        x="favorites",
-        y="name",
-        orientation="h",
-        color="favorites",
-        color_continuous_scale="Reds",
-        text="favorites",
-        title="<b> Top Supporting-Only Characters</b><br>",
-        labels={"favorites": "Favourites", "name": ""},
-        template="plotly_dark",
+        lang_counts,
+        x='credits',
+        y='language',
+        orientation='h',
+        title='The Languages of Anime: Total Dubbing Credits by Language',
+        labels={
+            'credits': 'Total Dubbing Credits',
+            'language': ''
+        },
+        template='plotly_white',
+        color='credits',
+        color_continuous_scale='Reds'
     )
-    fig.update_traces(texttemplate="%{text:,}", textposition="outside")
+ 
     fig.update_layout(
         coloraxis_showscale=False,
-        height=480,
-        margin=dict(l=160, r=80, t=100, b=50),
+        margin=dict(t=60, l=40, r=20, b=40)
     )
+ 
     return fig
 
-
-
-# nicknames
-def plot_nicknames(character_nicknames_df, characters_df):
-
-
-    # 1. Count nicknames per character
-    nick_counts = (
-        character_nicknames_df
-        .dropna(subset=["nickname"])
-        .groupby("character_mal_id", as_index=False)
-        .agg(n_nicks=("nickname", "count"))
+def plot_languages_vs_score(voice_works_df, details_df):
+    """
+    For each anime, computes the number of distinct dubbing languages
+    and plots the median score per language count as a line chart with
+    the distribution of scores shown as a box plot underneath.
+    Reveals whether anime dubbed in more languages tend to score higher.
+    No for-loops: uses groupby, merge and median entirely.
+    """
+    lang_count = (
+        voice_works_df.groupby('anime_mal_id')['language']
+        .nunique()
+        .reset_index(name='lang_count')
     )
-
-    # 2. Merge, filter and create discrete categories
-    plot_df = (
-        characters_df
-        .merge(nick_counts, on="character_mal_id", how="inner")
-        .query("favorites > 0")
-        .assign(
-            Log_Favourites=lambda d: np.log10(d["favorites"]),
-            n_nicks_capped=lambda d: d["n_nicks"].clip(upper=5),
-            Category=lambda d: d["n_nicks_capped"].map({
-                1: "1 Nickname",
-                2: "2 Nicknames",
-                3: "3 Nicknames",
-                4: "4 Nicknames",
-                5: "5+ Nicknames"
-            })
-        )
-        .sort_values("n_nicks_capped")
+ 
+    merged = lang_count.merge(
+        details_df[['mal_id', 'title', 'score']],
+        left_on='anime_mal_id',
+        right_on='mal_id'
     )
-
-    # 3. Create the Box Plot
+    merged['score'] = pd.to_numeric(merged['score'], errors='coerce')
+    merged = merged.dropna(subset=['score'])
+ 
     fig = px.box(
-        plot_df,
-        x="Category",
-        y="Log_Favourites",
-        color="Category",
-        color_discrete_sequence=["#457B9D", "#2A9D8F", "#E9C46A", "#F4A261", "#E63946"],
-        points="outliers", 
-        hover_data={"favorites": True, "name": True, "Category": False, "Log_Favourites": False},
-        title="<b>Nicknames as cultural penetration</b>",
-        template="plotly_dark",
-        labels={"Category": "Number of Community Nicknames"}
+        merged,
+        x='lang_count',
+        y='score',
+        title='A Quality Signal: Anime Score by Number of Dubbing Languages',
+        labels={
+            'lang_count': 'Number of Dubbing Languages',
+            'score': 'Anime Score'
+        },
+        template='plotly_white',
+        color='lang_count',
+        color_discrete_sequence=px.colors.sequential.Oranges[1:]
     )
+ 
+    # Add median line on top
+    medians = merged.groupby('lang_count')['score'].median().reset_index()
+ 
+    fig.add_trace(go.Scatter(
+        x=medians['lang_count'],
+        y=medians['score'],
+        mode='lines+markers',
+        name='Median Score',
+        line=dict(color='#2c3e50', width=2.5, dash='dash'),
+        marker=dict(size=8, color='#2c3e50')
+    ))
+ 
+    fig.update_traces(marker=dict(opacity=0.2, size=3), selector=dict(type='box'))
+    fig.update_layout(
+        showlegend=True,
+        coloraxis_showscale=False,
+        margin=dict(t=60, l=40, r=20, b=40),
+        xaxis=dict(tickmode='linear', tick0=1, dtick=1)
+    )
+ 
+    return fig
 
-    top_icons = plot_df.sort_values("favorites", ascending=False).head(5).reset_index(drop=True)
-    
-    offsets = pd.DataFrame({
-        "ax": [-60,  60, -60,  70, -70],
-        "ay": [  0, -20, -30,  20,  30]
-    })
-    
-    ann_list = pd.concat([top_icons, offsets], axis=1).apply(
-        lambda r: dict(
-            x=r["Category"], y=r["Log_Favourites"],
-            text=f"<b>{r['name']}</b>",
-            showarrow=True, arrowhead=2, arrowwidth=1.5,
-            arrowcolor="rgba(255,255,255,0.45)",
-            ax=r["ax"], ay=r["ay"],
-            font=dict(size=10, color="white"),
-            bgcolor="rgba(0,0,0,0.75)",
-            bordercolor="rgba(255,255,255,0.15)",
-            borderwidth=1
-        ),
-        axis=1
-    ).tolist()
-
+def plot_languages_vs_year(voice_works_df, details_df):
+    """
+    For each anime, computes the number of distinct dubbing languages
+    and plots the distribution of release years per language count
+    as a box plot.
+    Reveals whether mono-language anime are exclusively old productions
+    or whether modern anime also remain largely undubbed in foreign languages.
+    No for-loops: uses groupby and merge entirely.
+    """
+    lang_count = (
+        voice_works_df.groupby('anime_mal_id')['language']
+        .nunique()
+        .reset_index(name='lang_count')
+    )
+ 
+    merged = lang_count.merge(
+        details_df[['mal_id', 'start_date']],
+        left_on='anime_mal_id',
+        right_on='mal_id'
+    )
+    merged['year'] = pd.to_datetime(merged['start_date'], errors='coerce').dt.year
+    merged = merged.dropna(subset=['year'])
+    merged['year'] = merged['year'].astype(int)
+    merged['lang_count'] = merged['lang_count'].astype(str)
+ 
+    fig = px.violin(
+        merged,
+        x='lang_count',
+        y='year',
+        color='lang_count',
+        title='Old Classics or Modern Hits? Release Year Distribution by Number of Dubbing Languages',
+        labels={
+            'lang_count': 'Number of Dubbing Languages',
+            'year': 'Release Year'
+        },
+        template='plotly_white',
+        color_discrete_sequence=px.colors.sequential.Reds[1:],
+        category_orders={'lang_count': [str(i) for i in range(1, 12)]},
+        box=True,
+        points=False
+    )
+ 
+    fig.update_traces(marker=dict(opacity=0.2, size=3))
     fig.update_layout(
         showlegend=False,
-        yaxis_title="Total Favourites (log scale)",
-        yaxis=dict(
-            tickmode="array",
-            tickvals=[0, 1, 2, 3, 4, 5],
-            ticktext=["1", "10", "100", "1K", "10K", "100K"]
-        ),
-        annotations=ann_list,
-        height=580,
-        margin=dict(l=70, r=50, t=110, b=70)
+        margin=dict(t=60, l=40, r=20, b=40)
     )
-
+ 
     return fig
 
 
-def plot_character_anime_bridge(character_anime_works_df, characters_df, anime_details_df):
-    
-    char_per_anime = (
-        character_anime_works_df
-        .merge(characters_df[["character_mal_id", "favorites"]], on="character_mal_id", how="inner")
-        .groupby("anime_mal_id", as_index=False)
-        .agg(total_char_favs=("favorites", "sum"))
-    )
-
-    details = anime_details_df.copy()
-    details["score"] = pd.to_numeric(details["score"], errors="coerce")
-    details["members"] = pd.to_numeric(details["members"], errors="coerce")
-
-  
-    plot_df = (
-        char_per_anime
-        .merge(
-            details[["mal_id", "title", "score", "members"]],
-            left_on="anime_mal_id", right_on="mal_id", how="inner"
-        )
-        .dropna(subset=["score", "members"])
-        .query("members >= 20000 and total_char_favs > 10") 
-        .assign(log_favs = lambda d: np.log10(d["total_char_favs"]))
-    )
-
-    # Create Continuous Trend Bins
-    bins = np.linspace(plot_df["log_favs"].min(), plot_df["log_favs"].max(), 15)
-    plot_df["bin"] = pd.cut(plot_df["log_favs"], bins=bins)
-
-    def q25(x): return x.quantile(0.25)
-    def q75(x): return x.quantile(0.75)
-
-    trend_df = (
-        plot_df.groupby("bin", observed=True)
-        .agg(
-            score_median=("score", "median"),
-            score_q25=("score", q25),
-            score_q75=("score", q75),
-            x_center=("log_favs", "median")
-        )
-        .dropna()
-        .reset_index(drop=True)
-    )
-
-    
-    top5 = plot_df.sort_values("total_char_favs", ascending=False).head(5).reset_index(drop=True)
-
-   
-    fig = go.Figure()
-
-  
-    fig.add_trace(go.Scatter(
-        x=trend_df["x_center"], y=trend_df["score_q75"],
-        mode="lines", line=dict(width=0), showlegend=False, hoverinfo="skip"
-    ))
-    
-    # Trace 2: The lower floor (Fills the gap to create the shaded band)
-    fig.add_trace(go.Scatter(
-        x=trend_df["x_center"], y=trend_df["score_q25"],
-        mode="lines", line=dict(width=0),
-        fill="tonexty", fillcolor="rgba(230,57,70,0.18)", 
-        showlegend=False, hoverinfo="skip"
-    ))
-    
-   
-    fig.add_trace(go.Scatter(
-        x=trend_df["x_center"], y=trend_df["score_median"],
-        mode="lines+markers", line=dict(color="#E63946", width=3),
-        marker=dict(size=8, color="#E63946"),
-        name="Median Score Trend",
-        hovertemplate="Median Score: %{y:.2f}<extra></extra>"
-    ))
-
-   
-    fig.add_trace(go.Scatter(
-        x=top5["log_favs"], y=top5["score"],
-        mode="markers",
-        marker=dict(size=8, color="#F4A261", line=dict(width=1, color="white")),
-        customdata=top5[["title", "total_char_favs"]].values,
-        hovertemplate="<b>%{customdata[0]}</b><br>Score: %{y:.2f}<br>Char Favs: %{customdata[1]:,.0f}<extra></extra>",
-        showlegend=False
-    ))
-
-    fig.update_layout(
-        template="plotly_dark",
-        title=dict(
-            text="<b>Does a loved cast make a better Anime?</b><br>",
-            x=0.5
-        ),
-        xaxis=dict(
-            title="Total character favourites",
-            tickvals=[1, 2, 3, 4, 5, 6],
-            ticktext=["10", "100", "1K", "10K", "100K", "1M"],
-            showgrid=True, gridcolor="rgba(255,255,255,0.07)"
-        ),
-        yaxis=dict(
-            title="Anime Score",
-            showgrid=True, gridcolor="rgba(255,255,255,0.07)"
-        ),
-        height=550,
-        margin=dict(l=70, r=50, t=120, b=70)
-    )           
-    return fig

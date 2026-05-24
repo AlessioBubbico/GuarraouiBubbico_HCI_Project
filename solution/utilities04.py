@@ -1,408 +1,494 @@
+# Utility functions for Chapter 5 analysis
 import pandas as pd
 import numpy as np
 import plotly.express as px
 import plotly.graph_objects as go
-from general_ut import load_optimized_csv
+from numpy import trapezoid
 
-def plot_top_anticipated_anime(stats_df, details_df):
-    """
-    Merges stats and details to find the top 20 most anticipated anime 
-    based on the 'plan_to_watch' count, returning a horizontal bar chart.
-    """
-    
-    
-    stats = stats_df[['mal_id', 'plan_to_watch']].copy()
-    details = details_df[['mal_id', 'title']].copy()
-    
-    
-   
-    stats['plan_to_watch'] = pd.to_numeric(stats['plan_to_watch'], errors='coerce')
-    stats = stats.dropna(subset=['plan_to_watch'])
-    
-    
-    merged_df = pd.merge(stats, details, on='mal_id')
-    
-    
-    top_20 = merged_df.sort_values(by='plan_to_watch', ascending=False).head(20)
-    
-    
-    fig = px.bar(
-        top_20,
-        x='plan_to_watch',
-        y='title',
-        orientation='h',
-        title='The Hype Machine: Top 20 Most Anticipated Anime',
-        labels={'plan_to_watch': 'Number of Users (Plan to Watch)', 'title': ''},
-        color='plan_to_watch',
-        color_continuous_scale='Reds', # Palette rossa/infuocata per l'Hype
-        template='plotly_white'
-    )
-    
-    
-    fig.update_layout(
-        yaxis={'categoryorder': 'total ascending'},
-        margin=dict(t=60, l=20, r=20, b=40),
-        coloraxis_showscale=False 
-    )
-    
-    return fig
 
-def plot_hype_source_sankey(stats_df, details_df):
-    """
-    Create a Sankey Diagram to visualize the "flow"
-    of hype from the source material to the Top 100 Anime.
-    """
-    
-    id_col = 'mal_id' 
-    
-    stats = stats_df[[id_col, 'plan_to_watch']].copy()
-    details = details_df[[id_col, 'source']].copy()
-    stats['plan_to_watch'] = pd.to_numeric(stats['plan_to_watch'], errors='coerce')
-    
-    merged = pd.merge(stats, details, on=id_col).dropna(subset=['plan_to_watch', 'source'])
-    merged['source'] = merged['source'].replace(['Web manga', '4-koma manga'], 'Manga')
-    merged['source'] = merged['source'].replace(['Unknown'], 'Other')
-    
-    top_1000 = merged.sort_values('plan_to_watch', ascending=False).head(1000)
-    counts = top_1000['source'].value_counts()
-    
-    labels = counts.index.tolist() + ["Top 1000 Anticipated Anime"]
-    target_idx = len(labels) - 1 
-    
-    source_indices = list(range(len(counts)))
-    target_indices = [target_idx] * len(counts)
-    values = counts.values.tolist()
-    
-    
-    color_map = {
-        'Manga': 'rgba(203, 42, 39, 0.8)',       # Rosso Hype
-        'Light novel': 'rgba(230, 126, 34, 0.8)', # Arancio
-        'Original': 'rgba(149, 165, 166, 0.8)',   # Grigio 
-        'Visual novel': 'rgba(155, 89, 182, 0.8)',# Viola
-        'Game': 'rgba(241, 196, 15, 0.8)',        # Giallo
-        'Other': 'rgba(52, 73, 94, 0.8)'          # Blu scuro
+
+def plot_fav_type(favs_df):
+  
+
+    COLOR_MAP = {
+        "character": "#E63946",
+        "anime"    : "#58a6ff",
+        "people"   : "#3fb950",
+        "company"  : "#ffa657",
     }
-    
-    node_colors = [color_map.get(cat, 'rgba(189, 195, 199, 0.8)') for cat in counts.index] + ['rgba(44, 62, 80, 0.9)']
-    link_colors = [color_map.get(cat, 'rgba(189, 195, 199, 0.5)').replace('0.8', '0.4') for cat in counts.index]
-    
-    fig = go.Figure(data=[go.Sankey(
-        node=dict(
-            pad=20,
-            thickness=30,
-            line=dict(color="black", width=0.5),
-            label=labels,
-            color=node_colors
-        ),
-        link=dict(
-            source=source_indices,
-            target=target_indices,
-            value=values,
-            color=link_colors,
-            hovertemplate='%{source.label} → %{value} Anime<extra></extra>'
-        )
-    )])
-    
-    fig.update_layout(
-        title_text="The Flow of Hype: Where do the Top 1000 Anime come from?",
-        font=dict(size=14, color='black'),
-        height=500,
-        margin=dict(t=60, l=20, r=20, b=20),
-        plot_bgcolor='white'
+
+    fav_agg = (
+        favs_df
+        .groupby("fav_type", as_index=False, observed=True)
+        .agg(count=("username", "count"))
+        .sort_values("count", ascending=False)
+        .reset_index(drop=True)
     )
     
-    return fig
+    fav_agg["label"] = fav_agg["fav_type"].str.capitalize()
+    fav_agg["color"] = fav_agg["fav_type"].astype(str).map(COLOR_MAP).fillna("#6e7681")
+    fav_agg["pct"] = (fav_agg["count"] / fav_agg["count"].sum() * 100).round(1)
+    fav_agg["count_fmt"] = fav_agg["count"].apply(lambda v: f"{v:,}")
+    
+    
+    fav_agg["cells"] = np.round(fav_agg["count"] / fav_agg["count"].sum() * 100).astype(int)
+    
+    
+    diff = 100 - fav_agg["cells"].sum()
+    if diff != 0:
+        fav_agg.loc[0, "cells"] += diff 
 
-def plot_global_hype_density(stats_df, details_df):
-    """
-    Create a Density Heatmap using ALL the 20,000+ anime in the dataset.
-    Resolves the Plotly bug by calculating the logarithm mathematically with Numpy.
-    """
-   
     
-    id_col = 'mal_id' 
-    
-    
-    stats = stats_df[[id_col, 'plan_to_watch']].copy()
-    details = details_df[[id_col, 'score']].copy()
-    
-    merged = pd.merge(stats, details, on=id_col)
-    merged['plan_to_watch'] = pd.to_numeric(merged['plan_to_watch'], errors='coerce')
-    merged['score'] = pd.to_numeric(merged['score'], errors='coerce')
-    
-   
-    merged = merged.dropna()
-    merged = merged[merged['plan_to_watch'] > 0]
-    
-   
-    merged['log_hype'] = np.log10(merged['plan_to_watch'])
-    
-    
-    fig = px.density_heatmap(
-        merged,
-        x='log_hype',
-        y='score',
-        nbinsx=50,
-        nbinsy=40,
-        color_continuous_scale='Plasma', 
-        title='The Global Landscape: Hype vs. Reality (20,000+ Anime)',
-        labels={
-            'log_hype': 'Anticipation Magnitude (Log10 of Plan to Watch)', 
-            'score': 'Reality (Final User Score)'
-        },
-        template='plotly_white'
+    fav_agg["legend_text"] = (
+        "<span style='color:" + fav_agg["color"] + "; font-size:18px'>■</span>  "
+        + "<b>" + fav_agg["label"] + "</b><br>"
+        + "<span style='font-size:11px; color:rgba(255,255,255,0.6)'>"
+        + fav_agg["count_fmt"] + "  (" + fav_agg["pct"].astype(str) + "%)</span>"
     )
-    
-    fig.update_layout(
-        margin=dict(t=60, l=40, r=20, b=40),
-        xaxis=dict(
-            tickmode='array',
-            tickvals=[1, 2, 3, 4, 5, 6],
-            ticktext=['10', '100', '1K', '10K', '100K', '1M+'] 
-        )
-    )
-    
-    return fig
 
-def plot_vanguard_demographics(stats_df, details_df):
-    """
-    Create a Scatter Plot of the Top 500 anime colored by Target Demographic.
-    Demonstrates which segment of the audience leads the global conquest.
-    """
+    # 4. Build the 10x10 Grid sequence
+    type_seq = fav_agg.loc[fav_agg.index.repeat(fav_agg["cells"])].reset_index(drop=True)
     
-    id_col = 'mal_id'
-    
-    stats = stats_df[[id_col, 'plan_to_watch']].copy()
-    cols_to_keep = [id_col, 'title', 'score']
-    if 'demographics' in details_df.columns:
-        cols_to_keep.append('demographics')
-        
-    details = details_df[cols_to_keep].copy()
-    merged = pd.merge(stats, details, on=id_col).dropna(subset=['plan_to_watch', 'score'])
-    
-    merged['plan_to_watch'] = pd.to_numeric(merged['plan_to_watch'], errors='coerce')
-    merged['score'] = pd.to_numeric(merged['score'], errors='coerce')
-    merged = merged.dropna(subset=['plan_to_watch', 'score'])
-    
-    def clean_demo(x):
-        x = str(x)
-        if 'Shounen' in x: return 'Shounen (Young Male)'
-        elif 'Seinen' in x: return 'Seinen (Adult Male)'
-        elif 'Shoujo' in x: return 'Shoujo (Young Female)'
-        elif 'Josei' in x: return 'Josei (Adult Female)'
-        elif 'Kids' in x: return 'Kids'
-        else: return 'General Audience / Unknown'
-        
-    if 'demographics' in merged.columns:
-        merged['Target Audience'] = merged['demographics'].apply(clean_demo)
-    else:
-        merged['Target Audience'] = 'General Audience / Unknown'
-        
-    top_500 = merged.sort_values('plan_to_watch', ascending=False).head(500)
-    
-    fig = px.scatter(
-        top_500, 
-        x='plan_to_watch', 
-        y='score',
-        color='Target Audience', 
-        hover_name='title',
-        title='Weapons of the Vanguard: The Top 500 by Demographic Target',
-        labels={'plan_to_watch': 'Global Buzz (Plan to Watch)', 'score': 'Final Score (Territory Held)'},
-        template='plotly_white', 
-        opacity=0.8,
-        color_discrete_map={
-            'Shounen (Young Male)': '#e74c3c',       
-            'Seinen (Adult Male)': '#34495e',        
-            'Shoujo (Young Female)': '#e84393',      
-            'General Audience / Unknown': '#bdc3c7'  
-        }
-    )
-    
-    fig.update_traces(marker=dict(size=12, line=dict(width=1, color='White')))
-    fig.update_layout(
-        margin=dict(t=60, l=40, r=20, b=40),
-        legend_title_text='Target Demographic'
-    )
-    
-    return fig
-    
-
-def plot_pre_release_bias(file_path):
-    """
-    Analyze the distribution of ratings assigned to anime in the 'Plan to Watch' state.
-    Use chunking to process large datasets
-    without saturating RAM.
-    """
-
-    score_counts = pd.Series(dtype=int)
-    chunk_size = 1000000  
-
-
-    try:
-        for chunk in pd.read_csv(file_path, chunksize=chunk_size, usecols=['score']):
-            
-            valid_scores = chunk[chunk['score'] > 0]['score']
-            
-            counts = valid_scores.value_counts()
-            score_counts = score_counts.add(counts, fill_value=0)
-    except FileNotFoundError:
-        print(f"Errore: Il file {file_path} non è stato trovato. Verifica il percorso.")
-        return None
-
-    
-    score_counts = score_counts.sort_index()
-
-    
-    df_plot = pd.DataFrame({
-        'Score': score_counts.index.astype(int),
-        'Count': score_counts.values
+    grid = pd.DataFrame({
+        "gx"   : np.arange(100) % 10,
+        "gy"   : np.arange(100) // 10,
+        "color": type_seq["color"].values,
+        "label": type_seq["label"].values,
     })
 
-    fig = px.bar(
-        df_plot,
-        x='Score',
-        y='Count',
-        title='Pre-Release Bias: Score Distribution in "Plan to Watch" State',
-        labels={'Score': 'Assigned Score (1-10)', 'Count': 'Number of Ratings'},
-        template='plotly_white'
+   
+    legend_annotations = fav_agg.assign(
+        legend_y = 8.8 - fav_agg.index * 2.8
+    ).apply(
+        lambda r: dict(
+            x=11.2, y=r["legend_y"], text=r["legend_text"],
+            showarrow=False, xanchor="left",
+            font=dict(size=13), xref="x", yref="y",
+        ),
+        axis=1,
+    ).tolist()
+
+   
+    fig = go.Figure()
+    fig.add_trace(go.Scatter(
+        x=grid["gx"], y=grid["gy"],
+        mode="markers",
+        marker=dict(
+            symbol="square", 
+            size=28, 
+            color=grid["color"],
+            line=dict(width=3, color="#111111"), 
+        ),
+        text=grid["label"],
+        hovertemplate="<b>%{text}</b><extra></extra>",
+        showlegend=False,
+    ))
+    
+    fig.update_layout(
+        template="plotly_dark",
+        annotations=legend_annotations,
+        xaxis=dict(
+            visible=False, 
+            range=[-0.7, 18]
+        ),
+        yaxis=dict(
+            visible=False, 
+            range=[-1, 10],
+            scaleanchor="x", 
+            scaleratio=1
+        ),
+        height=450,
+        margin=dict(l=20, r=20, t=20, b=20),
     )
-
-    fig.update_xaxes(tickmode='linear', tick0=1, dtick=1)
-    fig.update_traces(marker_color='#2c3e50') 
-    fig.update_layout(margin=dict(t=60, l=40, r=20, b=40))
-
+    
     return fig
 
-def plot_bias_vs_reality(ptw_path, completed_path):
-    """
-    Compare the distribution of ratings between 'Plan to Watch' and 'Completed'.
-    Use a density area plot (Ridgeline/Density style)
-    for a more elegant and modern visual impact.
-    """
+# charcater fame
+def plot_character_fav(characters_df):
+   
+    plot_df = (
+        characters_df[characters_df["favorites"] > 0]
+        .sort_values("favorites", ascending=False)
+        .reset_index(drop=True)
+        .assign(
+            rank=lambda d: np.arange(1, len(d) + 1),
+            log_rank=lambda d: np.log10(np.arange(1, len(d) + 1)),
+            log_favs=lambda d: np.log10(d["favorites"]),
+        )
+    )
 
-    def get_score_distribution(file_path):
-        score_counts = pd.Series(dtype=int)
-        chunk_size = 1000000
-        try:
-            for chunk in pd.read_csv(file_path, chunksize=chunk_size, usecols=['score']):
-                valid_scores = chunk[chunk['score'] > 0]['score']
-                score_counts = score_counts.add(valid_scores.value_counts(), fill_value=0)
-        except Exception as e:
-            print(f"Errore nella lettura di {file_path}: {e}")
-            return None
-        
-        score_counts = score_counts.reindex(range(1, 11), fill_value=0)
-        return score_counts
+    n_zero = int((characters_df["favorites"] == 0).sum())
+    n_total = len(characters_df)
 
-    print("Elaborazione dati 'Plan to Watch' in corso...")
-    ptw_counts = get_score_distribution(ptw_path)
-    
-    print("Elaborazione dati 'Completed' in corso...")
-    comp_counts = get_score_distribution(completed_path)
-
-    if ptw_counts is None or comp_counts is None:
-        return None
-
-
-    ptw_pct = (ptw_counts / ptw_counts.sum()) * 100
-    comp_pct = (comp_counts / comp_counts.sum()) * 100
+   
+    top_df = plot_df.iloc[:1000]
+    tail_df = plot_df.iloc[1000:].sample(n=min(6000, len(plot_df)-1000), random_state=42)
+    viz_df = pd.concat([top_df, tail_df])
 
     
+    offsets = pd.DataFrame({
+        "ax": [100, 140, 170, 140, 100],  # Pushes text far to the right in an arc
+        "ay": [-90, -45,   0,  45,  90]   # Stacks text vertically with strict 45px gaps
+    })
+    
+    top5 = plot_df.head(5).reset_index(drop=True)
+    
+    ann_list = pd.concat([top5, offsets], axis=1).apply(
+        lambda r: dict(
+            x=r["log_rank"], y=r["log_favs"],
+            text=f"<b>{r['name']}</b>",
+            showarrow=True, arrowhead=2, arrowwidth=1.2,
+            arrowcolor="rgba(255,255,255,0.45)",
+            ax=r["ax"], ay=r["ay"],
+            bgcolor="rgba(0,0,0,0.75)",
+            bordercolor="rgba(255,255,255,0.2)",
+            borderwidth=1,
+            font=dict(size=10, color="white"),
+        ),
+        axis=1,
+    ).tolist()
+
+    insight_annotation = dict(
+        x=3.5, y=4.5,
+
+        showarrow=False,
+        bgcolor="rgba(230,57,70,0.18)",
+        bordercolor="#E63946", borderwidth=1,
+        font=dict(size=12, color="white"),
+        align="left",
+    )
+    
+    ann_list.append(insight_annotation)
+
     fig = go.Figure()
-    
-    fig.add_trace(go.Scatter(
-        x=comp_pct.index, 
-        y=comp_pct.values, 
-        name='Reality (Completed)',
-        mode='lines',
-        line=dict(color='#34495e', width=3, shape='spline'), 
-        fill='tozeroy',
-        fillcolor='rgba(52, 73, 94, 0.4)' 
-    ))
 
-    
     fig.add_trace(go.Scatter(
-        x=ptw_pct.index, 
-        y=ptw_pct.values, 
-        name='Anticipation (Plan to Watch)', 
-        mode='lines',
-        line=dict(color='#e74c3c', width=3, shape='spline'), 
-        fill='tozeroy',
-        fillcolor='rgba(231, 76, 60, 0.3)' 
+        x=viz_df["log_rank"],
+        y=viz_df["log_favs"],
+        mode="markers",
+        marker=dict(
+            size=5,
+            color=viz_df["log_favs"],
+            colorscale="Reds",
+            opacity=0.6,
+            line=dict(width=0)
+        ),
+        customdata=viz_df[["name", "rank", "favorites"]].values,
+        hovertemplate=(
+            "<b>%{customdata[0]}</b><br>"
+            "Rank: %{customdata[1]:,}<br>"
+            "Favourites: %{customdata[2]:,}<extra></extra>"
+        ),
+        showlegend=False,
     ))
-
 
     fig.update_layout(
-        title='The Reality Check: Pre-Release Bias vs. Final Verdict',
-        xaxis_title='Assigned Score',
-        yaxis_title='Density (% of Total Votes)',
-        template='plotly_white',
-        hovermode="x unified", 
-        legend=dict(
-            yanchor="top",
-            y=0.99,
-            xanchor="left",
-            x=0.01,
-            bgcolor='rgba(255,255,255,0.8)'
+        template="plotly_dark",
+        annotations=ann_list,
+        xaxis=dict(
+            title="Character Rank",
+            showgrid=True,
+            gridcolor="rgba(255,255,255,0.07)",
+            tickvals=[0, 1, 2, 3, 4, 5],
+            ticktext=["1st", "10th", "100th", "1,000th", "10,000th", "100,000th"],
         ),
-        margin=dict(t=60, l=40, r=20, b=40)
+        yaxis=dict(
+            title="Total Favourites",
+            showgrid=True,
+            gridcolor="rgba(255,255,255,0.07)",
+            tickvals=[0, 1, 2, 3, 4, 5],
+            ticktext=["1", "10", "100", "1K", "10K", "100K"],
+        ),
+        height=560,
+        margin=dict(l=70, r=50, t=115, b=70),
     )
-    
-    fig.update_xaxes(tickmode='linear', tick0=1, dtick=1, range=[1, 10])
 
     return fig
 
-def plot_hype_vs_dropout_tiered(stats_df, details_df):
+
+
+
+# main vs supporting
+
+def plot_role_violin(characters_df, character_anime_works_df):
     """
-    Analyze the correlation between hype (Plan to Watch) and drop rate,
-    segmenting titles into 'Tiers' (levels) of popularity to overcome
-    the problem of overplotting and visualize the median trend through a Box Plot.
+    Violin plot comparing the favourites distribution of Main vs Supporting characters.
+    Calculates log density in Pandas first to ensure the violin shape renders correctly.
     """
+    import numpy as np
+    import pandas as pd
+    import plotly.express as px
 
-    id_col = 'mal_id'
-    
-    
-    df = pd.merge(stats_df[[id_col, 'plan_to_watch', 'dropped', 'completed']],
-                  details_df[[id_col, 'title', 'type']], on=id_col)
-                  
-    
-    df['plan_to_watch'] = pd.to_numeric(df['plan_to_watch'], errors='coerce')
-    df['dropped'] = pd.to_numeric(df['dropped'], errors='coerce')
-    df['completed'] = pd.to_numeric(df['completed'], errors='coerce')
-    df = df.dropna()
-    df = df[df['type'] == 'TV'].copy()
-    df = df[(df['completed'] + df['dropped']) > 5000].copy()
+    has_main = (
+        character_anime_works_df
+        .assign(is_main=lambda d: d["role"] == "Main")
+        .groupby("character_mal_id")["is_main"]
+        .any()
+        .reset_index()
+        .assign(primary_role=lambda d: d["is_main"].map({True: "Main", False: "Supporting"}))
+        .drop(columns="is_main")
+    )
 
-    
-    df['drop_rate'] = (df['dropped'] / (df['completed'] + df['dropped'])) * 100
+    plot_df = (
+        characters_df
+        .merge(has_main, on="character_mal_id", how="left")
+        .assign(primary_role=lambda d: d["primary_role"].fillna("Supporting"))
+        .query("favorites > 0")
+        .assign(Log_Favourites=lambda d: np.log10(d["favorites"]))
+        .rename(columns={"primary_role": "Role"})
+    )
 
-    
-    bins = [0, 10000, 50000, 200000, float('inf')]
-    labels = ['Niche (<10k)', 'Medium (10k-50k)', 'Mainstream (50k-200k)', 'Blockbuster (>200k)']
-    df['hype_tier'] = pd.cut(df['plan_to_watch'], bins=bins, labels=labels)
-
-    
-    fig = px.box(
-        df,
-        x='hype_tier',
-        y='drop_rate',
-        color='hype_tier',
-        title='The Tourist Effect: Drop Rate Across Anticipation Tiers',
-        labels={
-            'hype_tier': 'Anticipation Level (Plan to Watch)', 
-            'drop_rate': 'Drop Rate (%)'
-        },
-        template='plotly_white',
-        points="all", 
-        color_discrete_sequence=px.colors.qualitative.Prism
+    fig = px.violin(
+        plot_df,
+        x="Role",
+        y="Log_Favourites",
+        color="Role",
+        color_discrete_map={"Main": "#58a6ff", "Supporting": "#E63946"},
+        box=True,
+        points=False,
+        hover_data={"favorites": True, "Log_Favourites": False, "Role": False},
+        labels={"Log_Favourites": "Favourites (log scale)", "Role": ""},
+        template="plotly_dark",
     )
     
-    
-    fig.update_xaxes(categoryorder='array', categoryarray=labels)
-    fig.update_traces(marker=dict(opacity=0.1, size=3)) 
     fig.update_layout(
         showlegend=False,
-        margin=dict(t=60, l=40, r=20, b=40)
+        height=520,
+        margin=dict(l=60, r=40, t=110, b=60),
+        yaxis=dict(
+            tickmode="array",
+            tickvals=[0, 1, 2, 3, 4, 5],
+            ticktext=["1", "10", "100", "1K", "10K", "100K"]
+        )
+    )
+    
+    return fig
+
+
+def plot_pure_supporting_bar(characters_df, character_anime_works_df):
+
+    is_pure_supp = (
+        character_anime_works_df
+        .assign(is_supp=lambda d: d["role"] == "Supporting")
+        .groupby("character_mal_id")["is_supp"]
+        .all()
+        .reset_index()
+        .query("is_supp == True")["character_mal_id"]
     )
 
+    top_df = (
+        characters_df[characters_df["character_mal_id"].isin(is_pure_supp)]
+        .query("favorites > 0")
+        .sort_values("favorites", ascending=True)
+        .tail(12)
+        .reset_index(drop=True)
+    )
+
+    fig = px.bar(
+        top_df,
+        x="favorites",
+        y="name",
+        orientation="h",
+        color="favorites",
+        color_continuous_scale="Reds",
+        text="favorites",
+        title="<b> Top Supporting-Only Characters</b><br>",
+        labels={"favorites": "Favourites", "name": ""},
+        template="plotly_dark",
+    )
+    fig.update_traces(texttemplate="%{text:,}", textposition="outside")
+    fig.update_layout(
+        coloraxis_showscale=False,
+        height=480,
+        margin=dict(l=160, r=80, t=100, b=50),
+    )
+    return fig
+
+
+
+# nicknames
+def plot_nicknames(character_nicknames_df, characters_df):
+
+
+    # 1. Count nicknames per character
+    nick_counts = (
+        character_nicknames_df
+        .dropna(subset=["nickname"])
+        .groupby("character_mal_id", as_index=False)
+        .agg(n_nicks=("nickname", "count"))
+    )
+
+    # 2. Merge, filter and create discrete categories
+    plot_df = (
+        characters_df
+        .merge(nick_counts, on="character_mal_id", how="inner")
+        .query("favorites > 0")
+        .assign(
+            Log_Favourites=lambda d: np.log10(d["favorites"]),
+            n_nicks_capped=lambda d: d["n_nicks"].clip(upper=5),
+            Category=lambda d: d["n_nicks_capped"].map({
+                1: "1 Nickname",
+                2: "2 Nicknames",
+                3: "3 Nicknames",
+                4: "4 Nicknames",
+                5: "5+ Nicknames"
+            })
+        )
+        .sort_values("n_nicks_capped")
+    )
+
+    # 3. Create the Box Plot
+    fig = px.box(
+        plot_df,
+        x="Category",
+        y="Log_Favourites",
+        color="Category",
+        color_discrete_sequence=["#457B9D", "#2A9D8F", "#E9C46A", "#F4A261", "#E63946"],
+        points="outliers", 
+        hover_data={"favorites": True, "name": True, "Category": False, "Log_Favourites": False},
+        title="<b>Nicknames as cultural penetration</b>",
+        template="plotly_dark",
+        labels={"Category": "Number of Community Nicknames"}
+    )
+
+    top_icons = plot_df.sort_values("favorites", ascending=False).head(5).reset_index(drop=True)
+    
+    offsets = pd.DataFrame({
+        "ax": [-60,  60, -60,  70, -70],
+        "ay": [  0, -20, -30,  20,  30]
+    })
+    
+    ann_list = pd.concat([top_icons, offsets], axis=1).apply(
+        lambda r: dict(
+            x=r["Category"], y=r["Log_Favourites"],
+            text=f"<b>{r['name']}</b>",
+            showarrow=True, arrowhead=2, arrowwidth=1.5,
+            arrowcolor="rgba(255,255,255,0.45)",
+            ax=r["ax"], ay=r["ay"],
+            font=dict(size=10, color="white"),
+            bgcolor="rgba(0,0,0,0.75)",
+            bordercolor="rgba(255,255,255,0.15)",
+            borderwidth=1
+        ),
+        axis=1
+    ).tolist()
+
+    fig.update_layout(
+        showlegend=False,
+        yaxis_title="Total Favourites (log scale)",
+        yaxis=dict(
+            tickmode="array",
+            tickvals=[0, 1, 2, 3, 4, 5],
+            ticktext=["1", "10", "100", "1K", "10K", "100K"]
+        ),
+        annotations=ann_list,
+        height=580,
+        margin=dict(l=70, r=50, t=110, b=70)
+    )
+
+    return fig
+
+
+def plot_character_anime_bridge(character_anime_works_df, characters_df, anime_details_df):
+    
+    char_per_anime = (
+        character_anime_works_df
+        .merge(characters_df[["character_mal_id", "favorites"]], on="character_mal_id", how="inner")
+        .groupby("anime_mal_id", as_index=False)
+        .agg(total_char_favs=("favorites", "sum"))
+    )
+
+    details = anime_details_df.copy()
+    details["score"] = pd.to_numeric(details["score"], errors="coerce")
+    details["members"] = pd.to_numeric(details["members"], errors="coerce")
+
+  
+    plot_df = (
+        char_per_anime
+        .merge(
+            details[["mal_id", "title", "score", "members"]],
+            left_on="anime_mal_id", right_on="mal_id", how="inner"
+        )
+        .dropna(subset=["score", "members"])
+        .query("members >= 20000 and total_char_favs > 10") 
+        .assign(log_favs = lambda d: np.log10(d["total_char_favs"]))
+    )
+
+    # Create Continuous Trend Bins
+    bins = np.linspace(plot_df["log_favs"].min(), plot_df["log_favs"].max(), 15)
+    plot_df["bin"] = pd.cut(plot_df["log_favs"], bins=bins)
+
+    def q25(x): return x.quantile(0.25)
+    def q75(x): return x.quantile(0.75)
+
+    trend_df = (
+        plot_df.groupby("bin", observed=True)
+        .agg(
+            score_median=("score", "median"),
+            score_q25=("score", q25),
+            score_q75=("score", q75),
+            x_center=("log_favs", "median")
+        )
+        .dropna()
+        .reset_index(drop=True)
+    )
+
+    
+    top5 = plot_df.sort_values("total_char_favs", ascending=False).head(5).reset_index(drop=True)
+
+   
+    fig = go.Figure()
+
+  
+    fig.add_trace(go.Scatter(
+        x=trend_df["x_center"], y=trend_df["score_q75"],
+        mode="lines", line=dict(width=0), showlegend=False, hoverinfo="skip"
+    ))
+    
+    # Trace 2: The lower floor (Fills the gap to create the shaded band)
+    fig.add_trace(go.Scatter(
+        x=trend_df["x_center"], y=trend_df["score_q25"],
+        mode="lines", line=dict(width=0),
+        fill="tonexty", fillcolor="rgba(230,57,70,0.18)", 
+        showlegend=False, hoverinfo="skip"
+    ))
+    
+   
+    fig.add_trace(go.Scatter(
+        x=trend_df["x_center"], y=trend_df["score_median"],
+        mode="lines+markers", line=dict(color="#E63946", width=3),
+        marker=dict(size=8, color="#E63946"),
+        name="Median Score Trend",
+        hovertemplate="Median Score: %{y:.2f}<extra></extra>"
+    ))
+
+   
+    fig.add_trace(go.Scatter(
+        x=top5["log_favs"], y=top5["score"],
+        mode="markers",
+        marker=dict(size=8, color="#F4A261", line=dict(width=1, color="white")),
+        customdata=top5[["title", "total_char_favs"]].values,
+        hovertemplate="<b>%{customdata[0]}</b><br>Score: %{y:.2f}<br>Char Favs: %{customdata[1]:,.0f}<extra></extra>",
+        showlegend=False
+    ))
+
+    fig.update_layout(
+        template="plotly_dark",
+        title=dict(
+            text="<b>Does a loved cast make a better Anime?</b><br>",
+            x=0.5
+        ),
+        xaxis=dict(
+            title="Total character favourites",
+            tickvals=[1, 2, 3, 4, 5, 6],
+            ticktext=["10", "100", "1K", "10K", "100K", "1M"],
+            showgrid=True, gridcolor="rgba(255,255,255,0.07)"
+        ),
+        yaxis=dict(
+            title="Anime Score",
+            showgrid=True, gridcolor="rgba(255,255,255,0.07)"
+        ),
+        height=550,
+        margin=dict(l=70, r=50, t=120, b=70)
+    )           
     return fig
