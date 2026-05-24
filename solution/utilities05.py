@@ -7,7 +7,7 @@ from numpy import trapezoid
 
 
 # What fans choose to love
-def plot_fav_type_waffle(favs_df):
+def plot_fav_type(favs_df):
     
     COLOR_MAP = {
         "character": "#E63946",
@@ -102,7 +102,109 @@ def plot_fav_type_waffle(favs_df):
     )
     return fig
    
+
+
+# charcater fame
+def plot_character_fav(characters_df):
+   
+    plot_df = (
+        characters_df[characters_df["favorites"] > 0]
+        .sort_values("favorites", ascending=False)
+        .reset_index(drop=True)
+        .assign(
+            rank=lambda d: np.arange(1, len(d) + 1),
+            log_rank=lambda d: np.log10(np.arange(1, len(d) + 1)),
+            log_favs=lambda d: np.log10(d["favorites"]),
+        )
+    )
+
+    n_zero = int((characters_df["favorites"] == 0).sum())
+    n_total = len(characters_df)
+
+    # Downsample the very long tail slightly so the browser doesn't freeze, 
+    # but keep the top 1000 characters exact.
+    top_df = plot_df.iloc[:1000]
+    tail_df = plot_df.iloc[1000:].sample(n=min(6000, len(plot_df)-1000), random_state=42)
+    viz_df = pd.concat([top_df, tail_df])
+
+    # Build annotations using .apply() to avoid for-loops and list comprehensions
+    # Redesigned offsets: A wide vertical stack to completely eliminate overlap
+    offsets = pd.DataFrame({
+        "ax": [100, 140, 170, 140, 100],  # Pushes text far to the right in an arc
+        "ay": [-90, -45,   0,  45,  90]   # Stacks text vertically with strict 45px gaps
+    })
     
+    top5 = plot_df.head(5).reset_index(drop=True)
+    
+    ann_list = pd.concat([top5, offsets], axis=1).apply(
+        lambda r: dict(
+            x=r["log_rank"], y=r["log_favs"],
+            text=f"<b>{r['name']}</b>",
+            showarrow=True, arrowhead=2, arrowwidth=1.2,
+            arrowcolor="rgba(255,255,255,0.45)",
+            ax=r["ax"], ay=r["ay"],
+            bgcolor="rgba(0,0,0,0.75)",
+            bordercolor="rgba(255,255,255,0.2)",
+            borderwidth=1,
+            font=dict(size=10, color="white"),
+        ),
+        axis=1,
+    ).tolist()
 
+    insight_annotation = dict(
+        x=3.5, y=4.5,
 
+        showarrow=False,
+        bgcolor="rgba(230,57,70,0.18)",
+        bordercolor="#E63946", borderwidth=1,
+        font=dict(size=12, color="white"),
+        align="left",
+    )
+    
+    # Add the text box to the annotation list
+    ann_list.append(insight_annotation)
 
+    fig = go.Figure()
+
+    fig.add_trace(go.Scatter(
+        x=viz_df["log_rank"],
+        y=viz_df["log_favs"],
+        mode="markers",
+        marker=dict(
+            size=5,
+            color=viz_df["log_favs"],
+            colorscale="Reds",
+            opacity=0.6,
+            line=dict(width=0)
+        ),
+        customdata=viz_df[["name", "rank", "favorites"]].values,
+        hovertemplate=(
+            "<b>%{customdata[0]}</b><br>"
+            "Rank: %{customdata[1]:,}<br>"
+            "Favourites: %{customdata[2]:,}<extra></extra>"
+        ),
+        showlegend=False,
+    ))
+
+    fig.update_layout(
+        template="plotly_dark",
+        annotations=ann_list,
+        xaxis=dict(
+            title="Character Rank",
+            showgrid=True,
+            gridcolor="rgba(255,255,255,0.07)",
+            tickvals=[0, 1, 2, 3, 4, 5],
+            ticktext=["1st", "10th", "100th", "1,000th", "10,000th", "100,000th"],
+        ),
+        yaxis=dict(
+            title="Total Favourites",
+            showgrid=True,
+            gridcolor="rgba(255,255,255,0.07)",
+            tickvals=[0, 1, 2, 3, 4, 5],
+            ticktext=["1", "10", "100", "1K", "10K", "100K"],
+        ),
+        height=560,
+        margin=dict(l=70, r=50, t=115, b=70),
+    )
+
+    return fig
