@@ -17,6 +17,12 @@ def plot_studio_lorenz_curve(details_df):
     the market. Annotates the Gini coefficient as a summary inequality index.
     Adds invisible hover points at three narrative milestones along the curve.
     No for-loops: uses groupby, cumsum and trapz entirely.
+
+    Parameters:
+    - details_df (pd.DataFrame): DataFrame containing at least `mal_id` and `studios`.
+
+    Returns:
+    - plotly.graph_objs._figure.Figure: Lorenz curve Figure with Gini annotation.
     """
     df = details_df[['mal_id', 'studios']].copy()
     df = df.dropna(subset=['studios'])
@@ -111,6 +117,12 @@ def plot_studio_growth_over_time(details_df):
     Visualises as a bar + line dual-axis chart:
     bars = new entrants per year, line = total active studios.
     No for-loops: uses explode, groupby and transform entirely.
+
+    Parameters:
+    - details_df (pd.DataFrame): DataFrame containing `mal_id`, `studios`, and `start_date`.
+
+    Returns:
+    - plotly.graph_objs._figure.Figure: Dual-axis Figure showing new vs active studios per year.
     """
     df = details_df[['mal_id', 'studios', 'start_date']].copy()
     df['year'] = pd.to_datetime(df['start_date'], errors='coerce').dt.year
@@ -200,6 +212,12 @@ def plot_studio_experience_vs_score(details_df):
     Early (0-2 years), Growing (3-9 years), Mature (10+ years).
     Visualises score distributions across stages as a box plot.
     No for-loops: uses explode, groupby, merge and pd.cut entirely.
+
+    Parameters:
+    - details_df (pd.DataFrame): DataFrame containing `mal_id`, `studios`, `start_date`, and `score`.
+
+    Returns:
+    - plotly.graph_objs._figure.Figure: Box plot Figure of anime score by studio maturity stage.
     """
     df = details_df[['mal_id', 'studios', 'start_date', 'score']].copy()
     df['score'] = pd.to_numeric(df['score'], errors='coerce')
@@ -260,12 +278,18 @@ def plot_studio_experience_vs_score(details_df):
 def plot_specialisation_distribution(person_anime_works_df):
     """
     For each person in person_anime_works, normalises position names by
-    stripping episode/variant suffixes (e.g. 'Key Animation (ep 1)' -> 
+    stripping episode/variant suffixes (e.g. 'Key Animation (ep 1)' ->
     'Key Animation'), then computes the number of distinct roles per person.
     Plots the distribution as a log-scale histogram to reveal whether the
     industry workforce tends toward specialisation (few roles) or versatility
     (many roles).
     No for-loops: uses str.replace, groupby and nunique entirely.
+
+    Parameters:
+    - person_anime_works_df (pd.DataFrame): DataFrame with `person_mal_id` and `position`.
+
+    Returns:
+    - plotly.graph_objs._figure.Figure: Log-scale histogram Figure of distinct roles per professional.
     """
     df = person_anime_works_df.copy()
     df['position_clean'] = (
@@ -319,6 +343,13 @@ def plot_specialisation_over_time(person_anime_works_df, details_df):
     A declining trend over decades would indicate increasing specialisation —
     professionals becoming more focused on fewer roles over time.
     No for-loops: uses str.replace, merge, groupby entirely.
+
+    Parameters:
+    - person_anime_works_df (pd.DataFrame): DataFrame with `person_mal_id`, `position`, and `anime_mal_id`.
+    - details_df (pd.DataFrame): Details DataFrame containing `mal_id` and `start_date` used to derive years.
+
+    Returns:
+    - plotly.graph_objs._figure.Figure: Line chart Figure showing median distinct roles by generation (decade).
     """
     df = person_anime_works_df.copy()
     df['position_clean'] = (
@@ -395,6 +426,13 @@ def plot_va_vs_production_growth(voice_works_df, details_df):
     If VA growth outpaces production growth, the workload is spreading across
     more professionals. If productions grow faster, the same VAs are working more.
     No for-loops: uses merge and groupby entirely.
+
+    Parameters:
+    - voice_works_df (pd.DataFrame): DataFrame with voice actor credits including `person_mal_id` and `anime_mal_id`.
+    - details_df (pd.DataFrame): Details DataFrame containing `mal_id` and `start_date`.
+
+    Returns:
+    - plotly.graph_objs._figure.Figure: Line chart Figure indexed to 1980 showing anime vs VA growth.
     """
     
     productions = (
@@ -484,6 +522,13 @@ def plot_va_workload_animated(voice_works_df, details_df):
     Point size reflects the number of characters dubbed.
     Animation frame is the year, with a play button.
     No for-loops: uses merge, groupby, pd.cut entirely.
+
+    Parameters:
+    - voice_works_df (pd.DataFrame): DataFrame with `person_mal_id`, `anime_mal_id`, and `character_mal_id`.
+    - details_df (pd.DataFrame): Details DataFrame with `mal_id` and `start_date` used to derive years.
+
+    Returns:
+    - plotly.graph_objs._figure.Figure: Animated scatter Figure of VA workload over time.
     """
     df = voice_works_df.merge(
         details_df[['mal_id', 'start_date']],
@@ -565,6 +610,13 @@ def plot_va_experience_vs_score(voice_works_df, details_df):
     Experience is then bucketed into four stages and compared against the
     anime score using a box plot.
     No for-loops: uses merge, groupby, transform and pd.cut entirely.
+
+    Parameters:
+    - voice_works_df (pd.DataFrame): DataFrame with `person_mal_id` and `anime_mal_id`.
+    - details_df (pd.DataFrame): Details DataFrame with `mal_id`, `start_date`, and `score`.
+
+    Returns:
+    - plotly.graph_objs._figure.Figure: Box plot Figure of score by VA experience bucket.
     """
     df = voice_works_df.merge(
         details_df[['mal_id', 'start_date', 'score']],
@@ -626,6 +678,12 @@ def plot_dubbing_languages_overview(voice_works_df):
     Gives an immediate overview of which languages have the largest
     dubbing infrastructure in absolute terms.
     No for-loops: uses groupby and sort_values entirely.
+
+    Parameters:
+    - voice_works_df (pd.DataFrame): DataFrame containing a `language` column and `person_mal_id`.
+
+    Returns:
+    - plotly.graph_objs._figure.Figure: Horizontal bar chart Figure of dubbing credits by language.
     """
     lang_counts = (
         voice_works_df.groupby('language', observed=True)['person_mal_id']
@@ -663,6 +721,13 @@ def plot_languages_vs_score(voice_works_df, details_df):
     the distribution of scores shown as a box plot underneath.
     Reveals whether anime dubbed in more languages tend to score higher.
     No for-loops: uses groupby, merge and median entirely.
+
+    Parameters:
+    - voice_works_df (pd.DataFrame): DataFrame with `anime_mal_id` and `language`.
+    - details_df (pd.DataFrame): Details DataFrame with `mal_id`, `title`, and `score`.
+
+    Returns:
+    - plotly.graph_objs._figure.Figure: Box + median line Figure of score by language count.
     """
     lang_count = (
         voice_works_df.groupby('anime_mal_id')['language']
@@ -722,6 +787,13 @@ def plot_languages_vs_year(voice_works_df, details_df):
     Reveals whether mono-language anime are exclusively old productions
     or whether modern anime also remain largely undubbed in foreign languages.
     No for-loops: uses groupby and merge entirely.
+
+    Parameters:
+    - voice_works_df (pd.DataFrame): DataFrame with `anime_mal_id` and `language`.
+    - details_df (pd.DataFrame): Details DataFrame with `mal_id` and `start_date`.
+
+    Returns:
+    - plotly.graph_objs._figure.Figure: Violin plot Figure of release year distribution by language count.
     """
     lang_count = (
         voice_works_df.groupby('anime_mal_id')['language']

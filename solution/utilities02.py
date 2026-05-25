@@ -19,8 +19,14 @@ COUNTRY_MAPPING = {
 
 def prepare_location_data(people_df):
     """
-    Extracts countries from the 'location' column and counts users per country.
-    Returns a DataFrame with 'country' and 'people_count'.
+        Extracts countries from the 'location' column and counts users per country.
+
+        Parameters:
+        - people_df (pd.DataFrame): DataFrame containing a `location` column with values
+            like "City, Country" or similar.
+
+        Returns:
+        - pd.DataFrame: DataFrame with columns `country` and `people_count`.
     """
     
     locations_clean = (
@@ -34,8 +40,15 @@ def prepare_location_data(people_df):
 
 def normalize_country_names(country_counts_df):
     """
-    Normalizes country names to match Plotly's standard geographical nomenclature.
-    Applies a standard mapping dictionary to fix alternative or abbreviated names.
+        Normalizes country names to match Plotly's standard geographical nomenclature.
+        Applies a standard mapping dictionary to fix alternative or abbreviated names.
+
+        Parameters:
+        - country_counts_df (pd.DataFrame): DataFrame with columns `country` and `people_count`.
+
+        Returns:
+        - pd.DataFrame: Aggregated DataFrame with normalized `country` names and summed
+            `people_count`.
     """
     country_mapping = COUNTRY_MAPPING
     
@@ -51,6 +64,12 @@ def make_country_bar_chart(country_counts_df):
     """
     Creates a horizontal bar chart showing the distribution of users per country.
     Shows ALL countries, dynamically adjusting height, and explicitly shows the total count.
+
+    Parameters:
+    - country_counts_df (pd.DataFrame): DataFrame with columns `country` and `people_count`.
+
+    Returns:
+    - plotly.graph_objects.Figure: Horizontal bar chart Figure.
     """
     
     total_countries = len(country_counts_df)
@@ -94,6 +113,12 @@ def make_heatmap(map_data_df):
     """
     Creates an interactive geographical choropleth map.
     Uses a manual LOGARITHMIC color scale for compatibility across all Plotly versions.
+
+    Parameters:
+    - map_data_df (pd.DataFrame): DataFrame with columns `country` and `people_count`.
+
+    Returns:
+    - plotly.graph_objs._figure.Figure: Choropleth map Figure.
     """
    
     df_for_map = map_data_df[map_data_df['people_count'] > 0].copy()
@@ -127,14 +152,14 @@ def make_animated_heatmap(profiles_df):
     """
     Create an animated choropleth map showing how the anime community
     spread over time. The map is colored by the cumulative number of
-    registered users per country, following the timeline in the
-    'joined' column.
+    registered users per country, following the timeline in the `joined` column.
 
-    Args:
-        profiles_df: DataFrame with 'joined' and 'location' columns.
+    Parameters:
+    - profiles_df (pd.DataFrame): DataFrame containing at least `joined` and
+      `location` columns. `joined` should be parseable as a datetime.
 
     Returns:
-        Plotly animated choropleth Figure.
+    - plotly.graph_objs._figure.Figure: Animated choropleth Figure keyed by year.
     """
 
     df = profiles_df.dropna(subset=['joined', 'location']).copy()
@@ -207,8 +232,15 @@ def make_animated_heatmap(profiles_df):
 
 def prepare_temporal_data(profiles_df):
     """
-    Extracts join years and countries directly from profiles_df.
-    Fills missing years with 0 to prevent jagged "spaghetti" lines in Plotly.
+        Extracts join years and countries directly from profiles_df.
+        Fills missing years with 0 to prevent jagged "spaghetti" lines in Plotly.
+
+        Parameters:
+        - profiles_df (pd.DataFrame): DataFrame with `joined` and `location` columns.
+
+        Returns:
+        - pd.DataFrame: Long-form DataFrame with columns `join_year`, `country`, and
+            `new_users` ready for time-series plotting.
     """
     
     df = profiles_df.dropna(subset=['joined', 'location']).copy()
@@ -242,6 +274,12 @@ def plot_temporal_growth(growth_df):
     """
     Plots an interactive multi-line chart of new users over time.
     Shows only the Top 10 countries by default, leaving the rest available in the legend.
+
+    Parameters:
+    - growth_df (pd.DataFrame): DataFrame with columns `join_year`, `country`, and `new_users`.
+
+    Returns:
+    - plotly.graph_objs._figure.Figure: Line chart Figure.
     """
     
     top_10_countries = growth_df.groupby('country')['new_users'].sum().nlargest(10).index.tolist()
@@ -275,6 +313,12 @@ def analyze_survivor_bias(profiles_df):
     """
     Analyzes the average number of completed anime by registration year to prove
     the 'Survivor Bias' hypothesis for recent years.
+
+    Parameters:
+    - profiles_df (pd.DataFrame): DataFrame containing `joined` and `completed` columns.
+
+    Returns:
+    - plotly.graph_objs._figure.Figure: Bar chart Figure showing average completed anime per join year.
     """
     import pandas as pd
     import plotly.express as px
@@ -309,9 +353,14 @@ def analyze_survivor_bias(profiles_df):
 
 def plot_anime_masterpieces_over_time(anime_df):
     """
-    Analyzes the 'hype' factor by counting how many highly-rated anime 
-    (score >= 8.0) were released each year.
-    Uses details_optimized dataset.
+    Analyzes the 'hype' factor by counting how many highly-rated anime
+    (score >= 8.0) were released each year. Uses details_optimized dataset.
+
+    Parameters:
+    - anime_df (pd.DataFrame): DataFrame with columns `start_date` (datetime-like) and `score` (numeric).
+
+    Returns:
+    - plotly.graph_objs._figure.Figure: Bar chart Figure of yearly counts of highly-rated anime.
     """
     
     df = anime_df.dropna(subset=['start_date', 'score']).copy()
@@ -351,8 +400,13 @@ def plot_anime_masterpieces_over_time(anime_df):
 def plot_gender_breakdown(profiles_df):
     """
     Analyzes the gender distribution of the anime community.
-    Handles NaN values by categorizing them as 'Not Specified', 
-    which is a highly relevant metric in internet culture.
+    Handles NaN values by categorizing them as 'Not Specified'.
+
+    Parameters:
+    - profiles_df (pd.DataFrame): DataFrame with a `gender` categorical column.
+
+    Returns:
+    - plotly.graph_objs._figure.Figure: Pie chart Figure showing gender breakdown.
     """
     
     df = profiles_df.copy()
@@ -443,6 +497,12 @@ def plot_demographic_heatmap(agg_df):
     """
     Creates a Heatmap to explore the relationship between user gender and anime demographics.
     Uses a pivot table to format the aggregated data correctly for a matrix visualization.
+
+    Parameters:
+    - agg_df (pd.DataFrame): Aggregated DataFrame with columns `gender`, `demographics`, and `view_count`.
+
+    Returns:
+    - plotly.graph_objs._figure.Figure: Heatmap Figure (imshow) with gender vs demographics.
     """
     
     pivot_df = agg_df.pivot(index='gender', columns='demographics', values='view_count')
@@ -469,9 +529,14 @@ def plot_demographic_heatmap(agg_df):
 
 def plot_drop_rate_by_gender(profiles_df):
     """
-    Calculates the Drop Rate metric for each user and visualizes 
-    its distribution across genders using a Violin Plot.
-    Includes an inner box plot for summary statistics.
+    Calculates the Drop Rate metric for each user and visualizes
+    its distribution across genders using a Violin Plot. Includes an inner box plot for summary statistics.
+
+    Parameters:
+    - profiles_df (pd.DataFrame): DataFrame containing `completed`, `dropped`, and `gender` columns.
+
+    Returns:
+    - plotly.graph_objs._figure.Figure: Violin plot Figure of drop rate by gender.
     """
     
     df = profiles_df.dropna(subset=['completed', 'dropped', 'gender']).copy()
@@ -520,9 +585,14 @@ def plot_drop_rate_by_gender(profiles_df):
 
 def plot_engagement_depth(profiles_df):
     """
-    Creates a histogram to analyze the engagement depth of users based on 
-    the number of anime they have completed. 
-    Includes a type conversion fix and filters out extreme outliers for better readability.
+    Creates a histogram to analyze the engagement depth of users based on
+    the number of anime they have completed. Filters out extreme outliers.
+
+    Parameters:
+    - profiles_df (pd.DataFrame): DataFrame containing a `completed` column.
+
+    Returns:
+    - plotly.graph_objs._figure.Figure: Histogram Figure of completed anime counts.
     """
     import pandas as pd
     import plotly.express as px
@@ -555,8 +625,14 @@ def plot_engagement_depth(profiles_df):
 
 def plot_engagement_demographics(profiles_df):
     """
-    Categorizes users into engagement tiers and creates a 100% Stacked Bar Chart 
+    Categorizes users into engagement tiers and creates a 100% Stacked Bar Chart
     to visualize how the gender distribution shifts across different levels of fandom.
+
+    Parameters:
+    - profiles_df (pd.DataFrame): DataFrame containing `completed` and `gender` columns.
+
+    Returns:
+    - plotly.graph_objs._figure.Figure: Stacked bar chart Figure (percentage by engagement tier).
     """
     import pandas as pd
     import plotly.express as px
@@ -611,6 +687,12 @@ def plot_age_distribution(profiles_df):
     """
     Calculates the age of users from their birthday and plots the distribution.
     Filters out unrealistic outliers (ages < 10 or > 80) for an accurate representation.
+
+    Parameters:
+    - profiles_df (pd.DataFrame): DataFrame containing a `birthday` column parseable as datetime.
+
+    Returns:
+    - plotly.graph_objs._figure.Figure: Histogram Figure of user ages (filtered between 10 and 80).
     """
     import pandas as pd
     import plotly.express as px

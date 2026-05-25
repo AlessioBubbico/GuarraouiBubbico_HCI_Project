@@ -6,8 +6,15 @@ from general_ut import load_optimized_csv
 
 def plot_top_anticipated_anime(stats_df, details_df):
     """
-    Merges stats and details to find the top 20 most anticipated anime 
+    Merges stats and details to find the top 20 most anticipated anime
     based on the 'plan_to_watch' count, returning a horizontal bar chart.
+
+    Parameters:
+    - stats_df (pd.DataFrame): Statistics DataFrame containing at least `mal_id` and `plan_to_watch`.
+    - details_df (pd.DataFrame): Details DataFrame containing at least `mal_id` and `title`.
+
+    Returns:
+    - plotly.graph_objs._figure.Figure: Horizontal bar chart Figure showing top 20 anticipated titles.
     """
     
     
@@ -51,6 +58,13 @@ def plot_hype_source_sankey(stats_df, details_df):
     """
     Create a Sankey Diagram to visualize the "flow"
     of hype from the source material to the Top 100 Anime.
+
+    Parameters:
+    - stats_df (pd.DataFrame): Statistics DataFrame with `mal_id` and `plan_to_watch`.
+    - details_df (pd.DataFrame): Details DataFrame with `mal_id` and `source`.
+
+    Returns:
+    - plotly.graph_objs._figure.Figure: Sankey diagram Figure visualizing source-to-hype flows.
     """
     
     id_col = 'mal_id' 
@@ -117,6 +131,13 @@ def plot_global_hype_density(stats_df, details_df):
     """
     Create a Density Heatmap using ALL the 20,000+ anime in the dataset.
     Resolves the Plotly bug by calculating the logarithm mathematically with Numpy.
+
+    Parameters:
+    - stats_df (pd.DataFrame): Statistics DataFrame containing `mal_id` and `plan_to_watch`.
+    - details_df (pd.DataFrame): Details DataFrame containing `mal_id` and `score`.
+
+    Returns:
+    - plotly.graph_objs._figure.Figure: Density heatmap Figure of log-hype vs final score.
     """
    
     
@@ -168,6 +189,13 @@ def plot_vanguard_demographics(stats_df, details_df):
     """
     Create a Scatter Plot of the Top 500 anime colored by Target Demographic.
     Demonstrates which segment of the audience leads the global conquest.
+
+    Parameters:
+    - stats_df (pd.DataFrame): Statistics DataFrame with `mal_id` and `plan_to_watch`.
+    - details_df (pd.DataFrame): Details DataFrame with `mal_id`, `title`, `score`, and optionally `demographics`.
+
+    Returns:
+    - plotly.graph_objs._figure.Figure: Scatter plot Figure of top 500 titles colored by demographic.
     """
     
     id_col = 'mal_id'
@@ -230,8 +258,13 @@ def plot_vanguard_demographics(stats_df, details_df):
 def plot_pre_release_bias(file_path):
     """
     Analyze the distribution of ratings assigned to anime in the 'Plan to Watch' state.
-    Use chunking to process large datasets
-    without saturating RAM.
+    Use chunking to process large datasets without saturating RAM.
+
+    Parameters:
+    - file_path (str): Path to the CSV file containing ratings with a `score` column.
+
+    Returns:
+    - plotly.graph_objs._figure.Figure | None: Bar chart Figure of score distribution, or None if file not found.
     """
 
     score_counts = pd.Series(dtype=int)
@@ -276,8 +309,14 @@ def plot_pre_release_bias(file_path):
 def plot_bias_vs_reality(ptw_path, completed_path):
     """
     Compare the distribution of ratings between 'Plan to Watch' and 'Completed'.
-    Use a density area plot (Ridgeline/Density style)
-    for a more elegant and modern visual impact.
+    Use a density area plot (Ridgeline/Density style) for a more elegant visual impact.
+
+    Parameters:
+    - ptw_path (str): Path to the 'plan_to_watch' ratings CSV file (must have `score`).
+    - completed_path (str): Path to the 'completed' ratings CSV file (must have `score`).
+
+    Returns:
+    - plotly.graph_objs._figure.Figure | None: Figure comparing distributions, or None on read error.
     """
 
     def get_score_distribution(file_path):
@@ -357,6 +396,13 @@ def plot_hype_vs_dropout_tiered(stats_df, details_df):
     Analyze the correlation between hype (Plan to Watch) and drop rate,
     segmenting titles into 'Tiers' (levels) of popularity to overcome
     the problem of overplotting and visualize the median trend through a Box Plot.
+
+    Parameters:
+    - stats_df (pd.DataFrame): Statistics DataFrame containing `mal_id`, `plan_to_watch`, `dropped`, and `completed`.
+    - details_df (pd.DataFrame): Details DataFrame containing `mal_id`, `title`, and `type`.
+
+    Returns:
+    - plotly.graph_objs._figure.Figure: Box plot Figure of drop rate across hype tiers.
     """
 
     id_col = 'mal_id'
