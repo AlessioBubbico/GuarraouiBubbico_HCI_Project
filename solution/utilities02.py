@@ -219,8 +219,31 @@ def make_animated_heatmap(profiles_df):
             'type': 'buttons',
             'showactive': False,
             'buttons': [
-                {'label': 'Play', 'method': 'animate', 'args': [None, {'frame': {'duration': 500}}]},
-                {'label': 'Pause', 'method': 'animate', 'args': [[None], {'frame': {'duration': 0}, 'transition': {'duration': 0}}]}
+                {
+                    'label': 'Play',
+                    'method': 'animate',
+                    'args': [
+                        None,
+                        {
+                            'frame': {'duration': 500, 'redraw': True},
+                            'fromcurrent': True,
+                            'transition': {'duration': 300}
+                        }
+                    ]
+                },
+                {
+                    'label': 'Pause',
+                    'method': 'animate',
+                    'args': [
+                        [None],
+                        {
+                            'frame': {'duration': 0},
+                            'mode': 'immediate',
+                            'fromcurrent': True,
+                            'transition': {'duration': 0}
+                        }
+                    ]
+                }
             ]
         }]
     )
